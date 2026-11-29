@@ -1,3 +1,5 @@
+#include "image.hpp"
+#include <exception>
 #include <iostream>
 
 int main(int argc, char* argv[]) {
@@ -6,6 +8,13 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    std::cout << argv[1] << '\n';
+    try {
+        const Image image = Image::from_file(argv[1], 0x8000);
+        std::cout << "Loaded " << image.data().size() << " bytes\n";
+    } catch (const std::exception& e) {
+        std::cerr << "lift6502: " << e.what() << '\n';
+        return 1;
+    }
+
     return 0;
 }
