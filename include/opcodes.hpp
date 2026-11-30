@@ -1,0 +1,264 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+enum class AddressingMode : std::uint8_t {
+    Implied,
+    Accumulator,
+    Immediate,
+    ZeroPage,
+    ZeroPageX,
+    ZeroPageY,
+    Relative,
+    Absolute,
+    AbsoluteX,
+    AbsoluteY,
+    Indirect,
+    IndexedIndirect,
+    IndirectIndexed
+};
+
+enum class Operation : std::uint8_t {
+    Invalid,ADC,AND,ASL,BCC,BCS,BEQ,BIT,BMI,BNE,BPL,BRK,BVC,BVS,
+    CLC,CLD,CLI,CLV,CMP,CPX,CPY,DEC,DEX,DEY,EOR,INC,INX,INY,JMP,
+    JSR,LDA,LDX,LDY,LSR,NOP,ORA,PHA,PHP,PLA,PLP,ROL,ROR,RTI,RTS,
+    SBC,SEC,SED,SEI,STA,STX,STY,TAX,TAY,TSX,TXA,TXS,TYA
+};
+
+struct Opcode {
+    std::string_view name = "???";
+    Operation operation = Operation::Invalid;
+    AddressingMode mode = AddressingMode::Implied;
+    std::uint8_t length = 1;
+};
+
+// only the 151 official opcodes, anything else stays Invalid and the lifter stops there
+inline constexpr auto opcode_table = [] {
+    std::array<Opcode, 256> table{};
+
+    auto set = [&table](
+        std::uint8_t code,
+        std::string_view name,
+        Operation operation,
+        AddressingMode mode,
+        std::uint8_t length
+    ) {
+        table[code] = {name, operation, mode, length};
+    };
+
+    // ADC
+    set(0x69, "ADC", Operation::ADC, AddressingMode::Immediate, 2);
+    set(0x65, "ADC", Operation::ADC, AddressingMode::ZeroPage, 2);
+    set(0x75, "ADC", Operation::ADC, AddressingMode::ZeroPageX, 2);
+    set(0x6D, "ADC", Operation::ADC, AddressingMode::Absolute, 3);
+    set(0x7D, "ADC", Operation::ADC, AddressingMode::AbsoluteX, 3);
+    set(0x79, "ADC", Operation::ADC, AddressingMode::AbsoluteY, 3);
+    set(0x61, "ADC", Operation::ADC, AddressingMode::IndexedIndirect, 2);
+    set(0x71, "ADC", Operation::ADC, AddressingMode::IndirectIndexed, 2);
+
+    // AND
+    set(0x29, "AND", Operation::AND, AddressingMode::Immediate, 2);
+    set(0x25, "AND", Operation::AND, AddressingMode::ZeroPage, 2);
+    set(0x35, "AND", Operation::AND, AddressingMode::ZeroPageX, 2);
+    set(0x2D, "AND", Operation::AND, AddressingMode::Absolute, 3);
+    set(0x3D, "AND", Operation::AND, AddressingMode::AbsoluteX, 3);
+    set(0x39, "AND", Operation::AND, AddressingMode::AbsoluteY, 3);
+    set(0x21, "AND", Operation::AND, AddressingMode::IndexedIndirect, 2);
+    set(0x31, "AND", Operation::AND, AddressingMode::IndirectIndexed, 2);
+
+    // ASL
+    set(0x0A, "ASL", Operation::ASL, AddressingMode::Accumulator, 1);
+    set(0x06, "ASL", Operation::ASL, AddressingMode::ZeroPage, 2);
+    set(0x16, "ASL", Operation::ASL, AddressingMode::ZeroPageX, 2);
+    set(0x0E, "ASL", Operation::ASL, AddressingMode::Absolute, 3);
+    set(0x1E, "ASL", Operation::ASL, AddressingMode::AbsoluteX, 3);
+
+    // Branches
+    set(0x90, "BCC", Operation::BCC, AddressingMode::Relative, 2);
+    set(0xB0, "BCS", Operation::BCS, AddressingMode::Relative, 2);
+    set(0xF0, "BEQ", Operation::BEQ, AddressingMode::Relative, 2);
+    set(0x30, "BMI", Operation::BMI, AddressingMode::Relative, 2);
+    set(0xD0, "BNE", Operation::BNE, AddressingMode::Relative, 2);
+    set(0x10, "BPL", Operation::BPL, AddressingMode::Relative, 2);
+    set(0x50, "BVC", Operation::BVC, AddressingMode::Relative, 2);
+    set(0x70, "BVS", Operation::BVS, AddressingMode::Relative, 2);
+
+    // BIT
+    set(0x24, "BIT", Operation::BIT, AddressingMode::ZeroPage, 2);
+    set(0x2C, "BIT", Operation::BIT, AddressingMode::Absolute, 3);
+
+    // BRK
+    set(0x00, "BRK", Operation::BRK, AddressingMode::Implied, 1);
+
+    // Flag instructions
+    set(0x18, "CLC", Operation::CLC, AddressingMode::Implied, 1);
+    set(0xD8, "CLD", Operation::CLD, AddressingMode::Implied, 1);
+    set(0x58, "CLI", Operation::CLI, AddressingMode::Implied, 1);
+    set(0xB8, "CLV", Operation::CLV, AddressingMode::Implied, 1);
+
+    // CMP
+    set(0xC9, "CMP", Operation::CMP, AddressingMode::Immediate, 2);
+    set(0xC5, "CMP", Operation::CMP, AddressingMode::ZeroPage, 2);
+    set(0xD5, "CMP", Operation::CMP, AddressingMode::ZeroPageX, 2);
+    set(0xCD, "CMP", Operation::CMP, AddressingMode::Absolute, 3);
+    set(0xDD, "CMP", Operation::CMP, AddressingMode::AbsoluteX, 3);
+    set(0xD9, "CMP", Operation::CMP, AddressingMode::AbsoluteY, 3);
+    set(0xC1, "CMP", Operation::CMP, AddressingMode::IndexedIndirect, 2);
+    set(0xD1, "CMP", Operation::CMP, AddressingMode::IndirectIndexed, 2);
+
+    // CPX
+    set(0xE0, "CPX", Operation::CPX, AddressingMode::Immediate, 2);
+    set(0xE4, "CPX", Operation::CPX, AddressingMode::ZeroPage, 2);
+    set(0xEC, "CPX", Operation::CPX, AddressingMode::Absolute, 3);
+
+    // CPY
+    set(0xC0, "CPY", Operation::CPY, AddressingMode::Immediate, 2);
+    set(0xC4, "CPY", Operation::CPY, AddressingMode::ZeroPage, 2);
+    set(0xCC, "CPY", Operation::CPY, AddressingMode::Absolute, 3);
+
+    // DEC
+    set(0xC6, "DEC", Operation::DEC, AddressingMode::ZeroPage, 2);
+    set(0xD6, "DEC", Operation::DEC, AddressingMode::ZeroPageX, 2);
+    set(0xCE, "DEC", Operation::DEC, AddressingMode::Absolute, 3);
+    set(0xDE, "DEC", Operation::DEC, AddressingMode::AbsoluteX, 3);
+
+    set(0xCA, "DEX", Operation::DEX, AddressingMode::Implied, 1);
+    set(0x88, "DEY", Operation::DEY, AddressingMode::Implied, 1);
+
+    // EOR
+    set(0x49, "EOR", Operation::EOR, AddressingMode::Immediate, 2);
+    set(0x45, "EOR", Operation::EOR, AddressingMode::ZeroPage, 2);
+    set(0x55, "EOR", Operation::EOR, AddressingMode::ZeroPageX, 2);
+    set(0x4D, "EOR", Operation::EOR, AddressingMode::Absolute, 3);
+    set(0x5D, "EOR", Operation::EOR, AddressingMode::AbsoluteX, 3);
+    set(0x59, "EOR", Operation::EOR, AddressingMode::AbsoluteY, 3);
+    set(0x41, "EOR", Operation::EOR, AddressingMode::IndexedIndirect, 2);
+    set(0x51, "EOR", Operation::EOR, AddressingMode::IndirectIndexed, 2);
+
+    // INC
+    set(0xE6, "INC", Operation::INC, AddressingMode::ZeroPage, 2);
+    set(0xF6, "INC", Operation::INC, AddressingMode::ZeroPageX, 2);
+    set(0xEE, "INC", Operation::INC, AddressingMode::Absolute, 3);
+    set(0xFE, "INC", Operation::INC, AddressingMode::AbsoluteX, 3);
+
+    set(0xE8, "INX", Operation::INX, AddressingMode::Implied, 1);
+    set(0xC8, "INY", Operation::INY, AddressingMode::Implied, 1);
+
+    // JMP / JSR
+    set(0x4C, "JMP", Operation::JMP, AddressingMode::Absolute, 3);
+    set(0x6C, "JMP", Operation::JMP, AddressingMode::Indirect, 3);
+    set(0x20, "JSR", Operation::JSR, AddressingMode::Absolute, 3);
+
+    // LDA
+    set(0xA9, "LDA", Operation::LDA, AddressingMode::Immediate, 2);
+    set(0xA5, "LDA", Operation::LDA, AddressingMode::ZeroPage, 2);
+    set(0xB5, "LDA", Operation::LDA, AddressingMode::ZeroPageX, 2);
+    set(0xAD, "LDA", Operation::LDA, AddressingMode::Absolute, 3);
+    set(0xBD, "LDA", Operation::LDA, AddressingMode::AbsoluteX, 3);
+    set(0xB9, "LDA", Operation::LDA, AddressingMode::AbsoluteY, 3);
+    set(0xA1, "LDA", Operation::LDA, AddressingMode::IndexedIndirect, 2);
+    set(0xB1, "LDA", Operation::LDA, AddressingMode::IndirectIndexed, 2);
+
+    // LDX
+    set(0xA2, "LDX", Operation::LDX, AddressingMode::Immediate, 2);
+    set(0xA6, "LDX", Operation::LDX, AddressingMode::ZeroPage, 2);
+    set(0xB6, "LDX", Operation::LDX, AddressingMode::ZeroPageY, 2);
+    set(0xAE, "LDX", Operation::LDX, AddressingMode::Absolute, 3);
+    set(0xBE, "LDX", Operation::LDX, AddressingMode::AbsoluteY, 3);
+
+    // LDY
+    set(0xA0, "LDY", Operation::LDY, AddressingMode::Immediate, 2);
+    set(0xA4, "LDY", Operation::LDY, AddressingMode::ZeroPage, 2);
+    set(0xB4, "LDY", Operation::LDY, AddressingMode::ZeroPageX, 2);
+    set(0xAC, "LDY", Operation::LDY, AddressingMode::Absolute, 3);
+    set(0xBC, "LDY", Operation::LDY, AddressingMode::AbsoluteX, 3);
+
+    // LSR
+    set(0x4A, "LSR", Operation::LSR, AddressingMode::Accumulator, 1);
+    set(0x46, "LSR", Operation::LSR, AddressingMode::ZeroPage, 2);
+    set(0x56, "LSR", Operation::LSR, AddressingMode::ZeroPageX, 2);
+    set(0x4E, "LSR", Operation::LSR, AddressingMode::Absolute, 3);
+    set(0x5E, "LSR", Operation::LSR, AddressingMode::AbsoluteX, 3);
+
+    // NOP
+    set(0xEA, "NOP", Operation::NOP, AddressingMode::Implied, 1);
+
+    // ORA
+    set(0x09, "ORA", Operation::ORA, AddressingMode::Immediate, 2);
+    set(0x05, "ORA", Operation::ORA, AddressingMode::ZeroPage, 2);
+    set(0x15, "ORA", Operation::ORA, AddressingMode::ZeroPageX, 2);
+    set(0x0D, "ORA", Operation::ORA, AddressingMode::Absolute, 3);
+    set(0x1D, "ORA", Operation::ORA, AddressingMode::AbsoluteX, 3);
+    set(0x19, "ORA", Operation::ORA, AddressingMode::AbsoluteY, 3);
+    set(0x01, "ORA", Operation::ORA, AddressingMode::IndexedIndirect, 2);
+    set(0x11, "ORA", Operation::ORA, AddressingMode::IndirectIndexed, 2);
+
+    // Stack
+    set(0x48, "PHA", Operation::PHA, AddressingMode::Implied, 1);
+    set(0x08, "PHP", Operation::PHP, AddressingMode::Implied, 1);
+    set(0x68, "PLA", Operation::PLA, AddressingMode::Implied, 1);
+    set(0x28, "PLP", Operation::PLP, AddressingMode::Implied, 1);
+
+    // ROL
+    set(0x2A, "ROL", Operation::ROL, AddressingMode::Accumulator, 1);
+    set(0x26, "ROL", Operation::ROL, AddressingMode::ZeroPage, 2);
+    set(0x36, "ROL", Operation::ROL, AddressingMode::ZeroPageX, 2);
+    set(0x2E, "ROL", Operation::ROL, AddressingMode::Absolute, 3);
+    set(0x3E, "ROL", Operation::ROL, AddressingMode::AbsoluteX, 3);
+
+    // ROR
+    set(0x6A, "ROR", Operation::ROR, AddressingMode::Accumulator, 1);
+    set(0x66, "ROR", Operation::ROR, AddressingMode::ZeroPage, 2);
+    set(0x76, "ROR", Operation::ROR, AddressingMode::ZeroPageX, 2);
+    set(0x6E, "ROR", Operation::ROR, AddressingMode::Absolute, 3);
+    set(0x7E, "ROR", Operation::ROR, AddressingMode::AbsoluteX, 3);
+
+    // Returns
+    set(0x40, "RTI", Operation::RTI, AddressingMode::Implied, 1);
+    set(0x60, "RTS", Operation::RTS, AddressingMode::Implied, 1);
+
+    // SBC
+    set(0xE9, "SBC", Operation::SBC, AddressingMode::Immediate, 2);
+    set(0xE5, "SBC", Operation::SBC, AddressingMode::ZeroPage, 2);
+    set(0xF5, "SBC", Operation::SBC, AddressingMode::ZeroPageX, 2);
+    set(0xED, "SBC", Operation::SBC, AddressingMode::Absolute, 3);
+    set(0xFD, "SBC", Operation::SBC, AddressingMode::AbsoluteX, 3);
+    set(0xF9, "SBC", Operation::SBC, AddressingMode::AbsoluteY, 3);
+    set(0xE1, "SBC", Operation::SBC, AddressingMode::IndexedIndirect, 2);
+    set(0xF1, "SBC", Operation::SBC, AddressingMode::IndirectIndexed, 2);
+
+    // Set flags
+    set(0x38, "SEC", Operation::SEC, AddressingMode::Implied, 1);
+    set(0xF8, "SED", Operation::SED, AddressingMode::Implied, 1);
+    set(0x78, "SEI", Operation::SEI, AddressingMode::Implied, 1);
+
+    // STA
+    set(0x85, "STA", Operation::STA, AddressingMode::ZeroPage, 2);
+    set(0x95, "STA", Operation::STA, AddressingMode::ZeroPageX, 2);
+    set(0x8D, "STA", Operation::STA, AddressingMode::Absolute, 3);
+    set(0x9D, "STA", Operation::STA, AddressingMode::AbsoluteX, 3);
+    set(0x99, "STA", Operation::STA, AddressingMode::AbsoluteY, 3);
+    set(0x81, "STA", Operation::STA, AddressingMode::IndexedIndirect, 2);
+    set(0x91, "STA", Operation::STA, AddressingMode::IndirectIndexed, 2);
+
+    // STX
+    set(0x86, "STX", Operation::STX, AddressingMode::ZeroPage, 2);
+    set(0x96, "STX", Operation::STX, AddressingMode::ZeroPageY, 2);
+    set(0x8E, "STX", Operation::STX, AddressingMode::Absolute, 3);
+
+    // STY
+    set(0x84, "STY", Operation::STY, AddressingMode::ZeroPage, 2);
+    set(0x94, "STY", Operation::STY, AddressingMode::ZeroPageX, 2);
+    set(0x8C, "STY", Operation::STY, AddressingMode::Absolute, 3);
+
+    // Register transfers
+    set(0xAA, "TAX", Operation::TAX, AddressingMode::Implied, 1);
+    set(0xA8, "TAY", Operation::TAY, AddressingMode::Implied, 1);
+    set(0xBA, "TSX", Operation::TSX, AddressingMode::Implied, 1);
+    set(0x8A, "TXA", Operation::TXA, AddressingMode::Implied, 1);
+    set(0x9A, "TXS", Operation::TXS, AddressingMode::Implied, 1);
+    set(0x98, "TYA", Operation::TYA, AddressingMode::Implied, 1);
+
+    return table;
+}();
