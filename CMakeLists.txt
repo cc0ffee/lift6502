@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(lift6502_core STATIC
     src/image.cpp
+    src/instruction.cpp
 )
 
 target_include_directories(lift6502_core PUBLIC include)
