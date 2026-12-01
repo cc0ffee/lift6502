@@ -1,3 +1,4 @@
+#include "cfg.hpp"
 #include "image.hpp"
 #include "instruction.hpp"
 #include <cstdint>
@@ -6,7 +7,13 @@
 #include <stdexcept>
 #include <string>
 
+enum class Mode {
+    Cfg,
+    Disassemble
+};
+
 struct Options {
+    Mode mode = Mode::Cfg;
     std::string input;
     std::uint16_t base = 0x8000;
 };
@@ -14,6 +21,7 @@ struct Options {
 static void print_usage() {
     std::cerr << "Usage: lift6502 [binary] [options]\n"
               << "  --base ADDR    address the binary is loaded at (default 0x8000)\n"
+              << "  --cfg          print functions and basic blocks\n"
               << "  --disasm       print a linear disassembly\n";
 }
 
@@ -54,8 +62,10 @@ static Options parse_options(int argc, char* argv[]) {
 
         if (arg == "--base") {
             options.base = parse_address(next_arg());
+        } else if (arg == "--cfg") {
+            options.mode = Mode::Cfg;
         } else if (arg == "--disasm") {
-            // only thing it can do for now
+            options.mode = Mode::Disassemble;
         } else if (arg.starts_with("-") || !options.input.empty()) {
             throw std::runtime_error("Unknown argument: " + arg);
         } else {
@@ -76,7 +86,14 @@ int main(int argc, char* argv[]) {
         }
 
         const Image image = Image::from_file(options.input, options.base);
-        print_disassembly(std::cout, image);
+
+        if (options.mode == Mode::Disassemble) {
+            print_disassembly(std::cout, image);
+            return 0;
+        }
+
+        const ControlFlow cfg(image, image.base());
+        cfg.print(std::cout);
     } catch (const std::exception& e) {
         std::cerr << "lift6502: " << e.what() << '\n';
         return 1;

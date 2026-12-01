@@ -18,6 +18,8 @@ struct Instruction {
     std::uint16_t target() const;
 
     bool is_branch() const { return opcode.mode == AddressingMode::Relative; }
+    // anything that execution doesn't just fall through
+    bool ends_block() const;
 
     std::string to_string() const;
 };

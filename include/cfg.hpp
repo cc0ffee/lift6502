@@ -1,0 +1,35 @@
+#pragma once
+#include "image.hpp"
+#include "instruction.hpp"
+#include <cstdint>
+#include <iosfwd>
+#include <map>
+#include <vector>
+
+struct BasicBlock {
+    std::uint16_t start = 0;
+    // empty when the code here can't be decoded (data, unofficial opcode, outside of the image)
+    std::vector<Instruction> instructions{};
+    std::vector<std::uint16_t> successors{};
+};
+
+// everything reachable from entry without going into a JSR
+struct Function {
+    std::uint16_t entry = 0;
+    std::map<std::uint16_t, BasicBlock> blocks{};
+};
+
+class ControlFlow {
+public:
+    ControlFlow(const Image& image, std::uint16_t entry);
+
+    const std::map<std::uint16_t, Function>& functions() const { return functions_; }
+
+    void print(std::ostream& out) const;
+
+private:
+    Function explore(std::uint16_t entry) const;
+
+    const Image& image_;
+    std::map<std::uint16_t, Function> functions_{};
+};

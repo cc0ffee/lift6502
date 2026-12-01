@@ -10,6 +10,19 @@ std::uint16_t Instruction::target() const {
     return operand;
 }
 
+bool Instruction::ends_block() const {
+    switch (opcode.operation) {
+        case Operation::JMP:
+        case Operation::JSR:
+        case Operation::RTS:
+        case Operation::RTI:
+        case Operation::BRK:
+            return true;
+        default:
+            return is_branch();
+    }
+}
+
 std::string Instruction::to_string() const {
     const std::string name(opcode.name);
 

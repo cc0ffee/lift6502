@@ -1,0 +1,118 @@
+#include "cfg.hpp"
+#include <format>
+#include <ostream>
+#include <set>
+
+ControlFlow::ControlFlow(const Image& image, std::uint16_t entry) : image_(image) {
+    functions_[entry] = explore(entry);
+}
+
+// where execution can go after the instruction, as far as we can tell statically
+static std::vector<std::uint16_t> find_successors(const Instruction& instruction) {
+    switch (instruction.opcode.operation) {
+        case Operation::JMP:
+            // the pointer for JMP ($xxxx) is only known at runtime
+            if (instruction.opcode.mode == AddressingMode::Indirect) {
+                return {};
+            }
+            return {instruction.target()};
+        case Operation::RTS:
+        case Operation::RTI:
+        case Operation::BRK:
+            return {};
+        default:
+            break;
+    }
+
+    if (instruction.is_branch()) {
+        return {instruction.target(), instruction.next()};
+    }
+
+    return {instruction.next()};
+}
+
+Function ControlFlow::explore(std::uint16_t entry) const {
+    Function function;
+    function.entry = entry;
+
+    // first pass: follow every path, collecting instructions and where blocks have to start
+    std::map<std::uint16_t, Instruction> instructions;
+    std::set<std::uint16_t> leaders{entry};
+    std::vector<std::uint16_t> worklist{entry};
+
+    while (!worklist.empty()) {
+        const std::uint16_t addr = worklist.back();
+        worklist.pop_back();
+
+        if (instructions.contains(addr)) {
+            continue;
+        }
+
+        const auto instruction = decode(image_, addr);
+
+        if (!instruction) {
+            leaders.insert(addr);
+            continue;
+        }
+
+        instructions[addr] = *instruction;
+
+        for (const std::uint16_t successor : find_successors(*instruction)) {
+            if (instruction->ends_block()) {
+                leaders.insert(successor);
+            }
+            worklist.push_back(successor);
+        }
+    }
+
+    // second pass: cut the instructions into blocks at the leaders
+    for (const std::uint16_t leader : leaders) {
+        BasicBlock block;
+        block.start = leader;
+
+        std::uint16_t addr = leader;
+
+        while (instructions.contains(addr)) {
+            const Instruction& instruction = instructions.at(addr);
+            block.instructions.push_back(instruction);
+            addr = instruction.next();
+
+            if (instruction.ends_block() || leaders.contains(addr)) {
+                block.successors = find_successors(instruction);
+                break;
+            }
+        }
+
+        function.blocks[leader] = std::move(block);
+    }
+
+    return function;
+}
+
+void ControlFlow::print(std::ostream& out) const {
+    for (const auto& [entry, function] : functions_) {
+        out << std::format("sub_{:04X}:\n", entry);
+
+        for (const auto& [start, block] : function.blocks) {
+            out << std::format("  block_{:04X}:\n", start);
+
+            for (const Instruction& instruction : block.instructions) {
+                out << std::format("    {:04X}: {}\n", instruction.address, instruction.to_string());
+            }
+
+            if (block.instructions.empty()) {
+                out << "    (can't decode)\n";
+            }
+
+            if (!block.successors.empty()) {
+                out << "    ->";
+                for (const std::uint16_t successor : block.successors) {
+                    out << std::format(" block_{:04X}", successor);
+                }
+                out << '\n';
+            }
+        }
+
+        out << '\n';
+    }
+}
