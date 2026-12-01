@@ -23,7 +23,7 @@ struct Function {
 
 class ControlFlow {
 public:
-    ControlFlow(const Image& image, std::uint16_t entry);
+    ControlFlow(const Image& image, const std::vector<std::uint16_t>& entries);
 
     const std::map<std::uint16_t, Function>& functions() const { return functions_; }
 

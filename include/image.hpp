@@ -14,6 +14,10 @@ public:
 
     bool contains(std::uint16_t addr) const;
     std::optional<std::uint8_t> read(std::uint16_t addr) const;
+    std::optional<std::uint16_t> read16(std::uint16_t addr) const;
+
+    // reset vector if the image covers it, otherwise the first byte
+    std::uint16_t default_entry() const;
 
     std::uint16_t base() const { return base_; }
     const std::vector<std::uint8_t>& data() const { return data_; }

@@ -2,18 +2,18 @@
 #include <format>
 #include <ostream>
 
-ControlFlow::ControlFlow(const Image& image, std::uint16_t entry) : image_(image) {
-    std::vector<std::uint16_t> worklist{entry};
+ControlFlow::ControlFlow(const Image& image, const std::vector<std::uint16_t>& entries) : image_(image) {
+    std::vector<std::uint16_t> worklist = entries;
 
     while (!worklist.empty()) {
-        const std::uint16_t addr = worklist.back();
+        const std::uint16_t entry = worklist.back();
         worklist.pop_back();
 
-        if (functions_.contains(addr)) {
+        if (functions_.contains(entry)) {
             continue;
         }
 
-        const Function& function = functions_[addr] = explore(addr);
+        const Function& function = functions_[entry] = explore(entry);
 
         for (const std::uint16_t target : function.calls) {
             // calls out of the image (KERNAL routines etc.) have nothing to lift

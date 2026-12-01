@@ -6,6 +6,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 enum class Mode {
     Cfg,
@@ -16,11 +17,14 @@ struct Options {
     Mode mode = Mode::Cfg;
     std::string input;
     std::uint16_t base = 0x8000;
+    std::vector<std::uint16_t> entries;
 };
 
 static void print_usage() {
     std::cerr << "Usage: lift6502 [binary] [options]\n"
               << "  --base ADDR    address the binary is loaded at (default 0x8000)\n"
+              << "  --entry ADDR   address to start from, can be repeated to add indirect jump targets\n"
+              << "                 (default is the reset vector, or the base if there isn't one)\n"
               << "  --cfg          print functions and basic blocks\n"
               << "  --disasm       print a linear disassembly\n";
 }
@@ -62,6 +66,8 @@ static Options parse_options(int argc, char* argv[]) {
 
         if (arg == "--base") {
             options.base = parse_address(next_arg());
+        } else if (arg == "--entry") {
+            options.entries.push_back(parse_address(next_arg()));
         } else if (arg == "--cfg") {
             options.mode = Mode::Cfg;
         } else if (arg == "--disasm") {
@@ -78,7 +84,7 @@ static Options parse_options(int argc, char* argv[]) {
 
 int main(int argc, char* argv[]) {
     try {
-        const Options options = parse_options(argc, argv);
+        Options options = parse_options(argc, argv);
 
         if (options.input.empty()) {
             print_usage();
@@ -87,12 +93,16 @@ int main(int argc, char* argv[]) {
 
         const Image image = Image::from_file(options.input, options.base);
 
+        if (options.entries.empty()) {
+            options.entries.push_back(image.default_entry());
+        }
+
         if (options.mode == Mode::Disassemble) {
             print_disassembly(std::cout, image);
             return 0;
         }
 
-        const ControlFlow cfg(image, image.base());
+        const ControlFlow cfg(image, options.entries);
         cfg.print(std::cout);
     } catch (const std::exception& e) {
         std::cerr << "lift6502: " << e.what() << '\n';

@@ -40,3 +40,18 @@ std::optional<std::uint8_t> Image::read(std::uint16_t addr) const {
 
     return data_[addr - base_];
 }
+
+std::optional<std::uint16_t> Image::read16(std::uint16_t addr) const {
+    const auto low = read(addr);
+    const auto high = read(static_cast<std::uint16_t>(addr + 1));
+
+    if (!low || !high) {
+        return std::nullopt;
+    }
+
+    return static_cast<std::uint16_t>(*low | (*high << 8));
+}
+
+std::uint16_t Image::default_entry() const {
+    return read16(0xFFFC).value_or(base_);
+}
