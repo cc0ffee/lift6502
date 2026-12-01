@@ -1,10 +1,27 @@
 #include "cfg.hpp"
 #include <format>
 #include <ostream>
-#include <set>
 
 ControlFlow::ControlFlow(const Image& image, std::uint16_t entry) : image_(image) {
-    functions_[entry] = explore(entry);
+    std::vector<std::uint16_t> worklist{entry};
+
+    while (!worklist.empty()) {
+        const std::uint16_t addr = worklist.back();
+        worklist.pop_back();
+
+        if (functions_.contains(addr)) {
+            continue;
+        }
+
+        const Function& function = functions_[addr] = explore(addr);
+
+        for (const std::uint16_t target : function.calls) {
+            // calls out of the image (KERNAL routines etc.) have nothing to lift
+            if (image_.contains(target)) {
+                worklist.push_back(target);
+            }
+        }
+    }
 }
 
 // where execution can go after the instruction, as far as we can tell statically
@@ -56,6 +73,10 @@ Function ControlFlow::explore(std::uint16_t entry) const {
         }
 
         instructions[addr] = *instruction;
+
+        if (instruction->opcode.operation == Operation::JSR) {
+            function.calls.insert(instruction->target());
+        }
 
         for (const std::uint16_t successor : find_successors(*instruction)) {
             if (instruction->ends_block()) {

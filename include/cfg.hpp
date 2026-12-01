@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <map>
+#include <set>
 #include <vector>
 
 struct BasicBlock {
@@ -17,6 +18,7 @@ struct BasicBlock {
 struct Function {
     std::uint16_t entry = 0;
     std::map<std::uint16_t, BasicBlock> blocks{};
+    std::set<std::uint16_t> calls{};
 };
 
 class ControlFlow {
