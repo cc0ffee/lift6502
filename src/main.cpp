@@ -1,16 +1,82 @@
 #include "image.hpp"
+#include "instruction.hpp"
+#include <cstdint>
 #include <exception>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 
-int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        std::cerr << "Usage: lift6502 [binary]\n";
-        return 1;
+struct Options {
+    std::string input;
+    std::uint16_t base = 0x8000;
+};
+
+static void print_usage() {
+    std::cerr << "Usage: lift6502 [binary] [options]\n"
+              << "  --base ADDR    address the binary is loaded at (default 0x8000)\n"
+              << "  --disasm       print a linear disassembly\n";
+}
+
+static std::uint16_t parse_address(std::string text) {
+    // 0x8000 and $8000 are both fine
+    if (text.starts_with("$")) {
+        text = "0x" + text.substr(1);
     }
 
+    std::size_t used = 0;
+    unsigned long value = 0;
+
     try {
-        const Image image = Image::from_file(argv[1], 0x8000);
-        std::cout << "Loaded " << image.data().size() << " bytes\n";
+        value = std::stoul(text, &used, 0);
+    } catch (const std::exception&) {
+        throw std::runtime_error("Bad address: " + text);
+    }
+
+    if (used != text.size() || value > 0xFFFF) {
+        throw std::runtime_error("Bad address: " + text);
+    }
+
+    return static_cast<std::uint16_t>(value);
+}
+
+static Options parse_options(int argc, char* argv[]) {
+    Options options;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+
+        auto next_arg = [&] {
+            if (i + 1 >= argc) {
+                throw std::runtime_error("Missing value for " + arg);
+            }
+            return std::string(argv[++i]);
+        };
+
+        if (arg == "--base") {
+            options.base = parse_address(next_arg());
+        } else if (arg == "--disasm") {
+            // only thing it can do for now
+        } else if (arg.starts_with("-") || !options.input.empty()) {
+            throw std::runtime_error("Unknown argument: " + arg);
+        } else {
+            options.input = arg;
+        }
+    }
+
+    return options;
+}
+
+int main(int argc, char* argv[]) {
+    try {
+        const Options options = parse_options(argc, argv);
+
+        if (options.input.empty()) {
+            print_usage();
+            return 1;
+        }
+
+        const Image image = Image::from_file(options.input, options.base);
+        print_disassembly(std::cout, image);
     } catch (const std::exception& e) {
         std::cerr << "lift6502: " << e.what() << '\n';
         return 1;
