@@ -15,6 +15,26 @@ void Interpreter::update_nz_flags(std::uint8_t val) {
     state_.negative = val >> 7;
 }
 
+void Interpreter::compare_register(std::uint8_t reg, std::uint8_t val) {
+    state_.carry = reg >= val;
+    update_nz_flags(static_cast<std::uint8_t>(reg - val));
+}
+
+void Interpreter::op_adc(std::uint8_t val) {
+    const std::uint8_t a = state_.a;
+    const int sum = a + val + state_.carry;
+
+    state_.carry = sum > 0xFF;
+    state_.overflow = (~(a ^ val) & (a ^ sum) & 0x80) != 0;
+    state_.a = static_cast<std::uint8_t>(sum);
+    update_nz_flags(state_.a);
+}
+
+void Interpreter::op_sbc(std::uint8_t val) {
+    // A - val - borrow is the same as adding the inverse
+    op_adc(static_cast<std::uint8_t>(val ^ 0xFF));
+}
+
 std::uint16_t Interpreter::resolve_address(AddressingMode mode) {
     const std::uint16_t operand = pc_;
 
@@ -97,6 +117,57 @@ std::uint32_t Interpreter::run(std::uint64_t max_steps) {
 
 std::uint32_t Interpreter::execute(Operation operation, std::uint16_t address) {
     switch (operation) {
+        case Operation::ADC:
+            op_adc(memory_[address]);
+            break;
+        case Operation::AND:
+            state_.a &= memory_[address];
+            update_nz_flags(state_.a);
+            break;
+        case Operation::BIT: {
+            const std::uint8_t val = memory_[address];
+            state_.zero = (state_.a & val) == 0;
+            state_.overflow = (val >> 6) & 1;
+            state_.negative = val >> 7;
+            break;
+        }
+        case Operation::CLC:
+            state_.carry = 0;
+            break;
+        case Operation::CLD:
+            state_.decimal = 0;
+            break;
+        case Operation::CLI:
+            state_.interrupt = 0;
+            break;
+        case Operation::CLV:
+            state_.overflow = 0;
+            break;
+        case Operation::CMP:
+            compare_register(state_.a, memory_[address]);
+            break;
+        case Operation::CPX:
+            compare_register(state_.x, memory_[address]);
+            break;
+        case Operation::CPY:
+            compare_register(state_.y, memory_[address]);
+            break;
+        case Operation::DEX:
+            update_nz_flags(--state_.x);
+            break;
+        case Operation::DEY:
+            update_nz_flags(--state_.y);
+            break;
+        case Operation::EOR:
+            state_.a ^= memory_[address];
+            update_nz_flags(state_.a);
+            break;
+        case Operation::INX:
+            update_nz_flags(++state_.x);
+            break;
+        case Operation::INY:
+            update_nz_flags(++state_.y);
+            break;
         case Operation::LDA:
             state_.a = memory_[address];
             update_nz_flags(state_.a);
@@ -110,6 +181,22 @@ std::uint32_t Interpreter::execute(Operation operation, std::uint16_t address) {
             update_nz_flags(state_.y);
             break;
         case Operation::NOP:
+            break;
+        case Operation::ORA:
+            state_.a |= memory_[address];
+            update_nz_flags(state_.a);
+            break;
+        case Operation::SBC:
+            op_sbc(memory_[address]);
+            break;
+        case Operation::SEC:
+            state_.carry = 1;
+            break;
+        case Operation::SED:
+            state_.decimal = 1;
+            break;
+        case Operation::SEI:
+            state_.interrupt = 1;
             break;
         case Operation::STA:
             memory_[address] = state_.a;

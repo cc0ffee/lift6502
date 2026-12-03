@@ -20,6 +20,9 @@ private:
     std::uint16_t read16_zero_page(std::uint8_t addr) const;
 
     void update_nz_flags(std::uint8_t val);
+    void compare_register(std::uint8_t reg, std::uint8_t val);
+    void op_adc(std::uint8_t val);
+    void op_sbc(std::uint8_t val);
 
     // returns the address the instruction works on and moves the PC past the operand
     std::uint16_t resolve_address(AddressingMode mode);
