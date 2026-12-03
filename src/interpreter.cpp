@@ -94,7 +94,7 @@ std::uint32_t Interpreter::step() {
 
     ++pc_;
     const std::uint16_t address = resolve_address(opcode.mode);
-    const std::uint32_t stop = execute(opcode.operation, address);
+    const std::uint32_t stop = execute(opcode.operation, opcode.mode, address);
 
     if (stop != 0) {
         return stop | start;
@@ -115,7 +115,10 @@ std::uint32_t Interpreter::run(std::uint64_t max_steps) {
     return Stop::step_limit | pc_;
 }
 
-std::uint32_t Interpreter::execute(Operation operation, std::uint16_t address) {
+std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std::uint16_t address) {
+    // shifts are the only ones that work on either A or memory
+    std::uint8_t& target = mode == AddressingMode::Accumulator ? state_.a : memory_[address];
+
     switch (operation) {
         case Operation::ADC:
             op_adc(memory_[address]);
@@ -123,6 +126,11 @@ std::uint32_t Interpreter::execute(Operation operation, std::uint16_t address) {
         case Operation::AND:
             state_.a &= memory_[address];
             update_nz_flags(state_.a);
+            break;
+        case Operation::ASL:
+            state_.carry = target >> 7;
+            target = static_cast<std::uint8_t>(target << 1);
+            update_nz_flags(target);
             break;
         case Operation::BIT: {
             const std::uint8_t val = memory_[address];
@@ -152,6 +160,9 @@ std::uint32_t Interpreter::execute(Operation operation, std::uint16_t address) {
         case Operation::CPY:
             compare_register(state_.y, memory_[address]);
             break;
+        case Operation::DEC:
+            update_nz_flags(--memory_[address]);
+            break;
         case Operation::DEX:
             update_nz_flags(--state_.x);
             break;
@@ -161,6 +172,9 @@ std::uint32_t Interpreter::execute(Operation operation, std::uint16_t address) {
         case Operation::EOR:
             state_.a ^= memory_[address];
             update_nz_flags(state_.a);
+            break;
+        case Operation::INC:
+            update_nz_flags(++memory_[address]);
             break;
         case Operation::INX:
             update_nz_flags(++state_.x);
@@ -180,12 +194,31 @@ std::uint32_t Interpreter::execute(Operation operation, std::uint16_t address) {
             state_.y = memory_[address];
             update_nz_flags(state_.y);
             break;
+        case Operation::LSR:
+            state_.carry = target & 1;
+            target >>= 1;
+            update_nz_flags(target);
+            break;
         case Operation::NOP:
             break;
         case Operation::ORA:
             state_.a |= memory_[address];
             update_nz_flags(state_.a);
             break;
+        case Operation::ROL: {
+            const std::uint8_t old_carry = state_.carry;
+            state_.carry = target >> 7;
+            target = static_cast<std::uint8_t>((target << 1) | old_carry);
+            update_nz_flags(target);
+            break;
+        }
+        case Operation::ROR: {
+            const std::uint8_t old_carry = state_.carry;
+            state_.carry = target & 1;
+            target = static_cast<std::uint8_t>((target >> 1) | (old_carry << 7));
+            update_nz_flags(target);
+            break;
+        }
         case Operation::SBC:
             op_sbc(memory_[address]);
             break;

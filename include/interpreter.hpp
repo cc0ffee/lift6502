@@ -26,7 +26,7 @@ private:
 
     // returns the address the instruction works on and moves the PC past the operand
     std::uint16_t resolve_address(AddressingMode mode);
-    std::uint32_t execute(Operation operation, std::uint16_t address);
+    std::uint32_t execute(Operation operation, AddressingMode mode, std::uint16_t address);
 
     CPUState& state_;
     Memory& memory_;
