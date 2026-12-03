@@ -12,6 +12,7 @@ add_library(lift6502_core STATIC
     src/cpu_state.cpp
     src/image.cpp
     src/instruction.cpp
+    src/interpreter.cpp
 )
 
 target_include_directories(lift6502_core PUBLIC include)
