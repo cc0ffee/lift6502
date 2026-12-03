@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(lift6502_core STATIC
     src/cfg.cpp
+    src/cpu_state.cpp
     src/image.cpp
     src/instruction.cpp
 )
