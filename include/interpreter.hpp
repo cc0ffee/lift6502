@@ -19,6 +19,10 @@ private:
     std::uint16_t read16(std::uint16_t addr) const;
     std::uint16_t read16_zero_page(std::uint8_t addr) const;
 
+    void push(std::uint8_t val);
+    std::uint8_t pop();
+    std::uint16_t pop16();
+
     void update_nz_flags(std::uint8_t val);
     void compare_register(std::uint8_t reg, std::uint8_t val);
     void op_adc(std::uint8_t val);

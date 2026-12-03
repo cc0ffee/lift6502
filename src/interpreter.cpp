@@ -10,6 +10,23 @@ std::uint16_t Interpreter::read16_zero_page(std::uint8_t addr) const {
     return static_cast<std::uint16_t>(memory_[addr] | (memory_[static_cast<std::uint8_t>(addr + 1)] << 8));
 }
 
+void Interpreter::push(std::uint8_t val) {
+    memory_[0x0100 | state_.sp] = val;
+    --state_.sp;
+}
+
+std::uint8_t Interpreter::pop() {
+    ++state_.sp;
+    return memory_[0x0100 | state_.sp];
+}
+
+std::uint16_t Interpreter::pop16() {
+    const std::uint8_t low = pop();
+    const std::uint8_t high = pop();
+
+    return static_cast<std::uint16_t>(low | (high << 8));
+}
+
 void Interpreter::update_nz_flags(std::uint8_t val) {
     state_.zero = val == 0;
     state_.negative = val >> 7;
@@ -100,15 +117,25 @@ std::uint32_t Interpreter::step() {
         return stop | start;
     }
 
+    const bool is_jump = opcode.mode == AddressingMode::Relative || opcode.operation == Operation::JMP;
+    if (is_jump && pc_ == start) {
+        return Stop::trap | start;
+    }
+
     return 0;
 }
 
 std::uint32_t Interpreter::run(std::uint64_t max_steps) {
     for (std::uint64_t i = 0; i < max_steps; ++i) {
+        const Operation operation = opcode_table[memory_[pc_]].operation;
         const std::uint32_t stop = step();
 
         if (stop != 0) {
             return stop;
+        }
+
+        if (operation == Operation::RTS && pc_ == Stop::return_address) {
+            return Stop::return_address;
         }
     }
 
@@ -118,6 +145,12 @@ std::uint32_t Interpreter::run(std::uint64_t max_steps) {
 std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std::uint16_t address) {
     // shifts are the only ones that work on either A or memory
     std::uint8_t& target = mode == AddressingMode::Accumulator ? state_.a : memory_[address];
+
+    auto branch = [&](bool condition) {
+        if (condition) {
+            pc_ = address;
+        }
+    };
 
     switch (operation) {
         case Operation::ADC:
@@ -132,6 +165,15 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
             target = static_cast<std::uint8_t>(target << 1);
             update_nz_flags(target);
             break;
+        case Operation::BCC:
+            branch(!state_.carry);
+            break;
+        case Operation::BCS:
+            branch(state_.carry);
+            break;
+        case Operation::BEQ:
+            branch(state_.zero);
+            break;
         case Operation::BIT: {
             const std::uint8_t val = memory_[address];
             state_.zero = (state_.a & val) == 0;
@@ -139,6 +181,21 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
             state_.negative = val >> 7;
             break;
         }
+        case Operation::BMI:
+            branch(state_.negative);
+            break;
+        case Operation::BNE:
+            branch(!state_.zero);
+            break;
+        case Operation::BPL:
+            branch(!state_.negative);
+            break;
+        case Operation::BVC:
+            branch(!state_.overflow);
+            break;
+        case Operation::BVS:
+            branch(state_.overflow);
+            break;
         case Operation::CLC:
             state_.carry = 0;
             break;
@@ -182,6 +239,17 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
         case Operation::INY:
             update_nz_flags(++state_.y);
             break;
+        case Operation::JMP:
+            pc_ = address;
+            break;
+        case Operation::JSR: {
+            // pushes the address of its own last byte, RTS makes up for it
+            const std::uint16_t return_address = static_cast<std::uint16_t>(pc_ - 1);
+            push(static_cast<std::uint8_t>(return_address >> 8));
+            push(static_cast<std::uint8_t>(return_address & 0xFF));
+            pc_ = address;
+            break;
+        }
         case Operation::LDA:
             state_.a = memory_[address];
             update_nz_flags(state_.a);
@@ -205,6 +273,13 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
             state_.a |= memory_[address];
             update_nz_flags(state_.a);
             break;
+        case Operation::PHA:
+            push(state_.a);
+            break;
+        case Operation::PLA:
+            state_.a = pop();
+            update_nz_flags(state_.a);
+            break;
         case Operation::ROL: {
             const std::uint8_t old_carry = state_.carry;
             state_.carry = target >> 7;
@@ -219,6 +294,9 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
             update_nz_flags(target);
             break;
         }
+        case Operation::RTS:
+            pc_ = static_cast<std::uint16_t>(pop16() + 1);
+            break;
         case Operation::SBC:
             op_sbc(memory_[address]);
             break;
