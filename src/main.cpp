@@ -1,17 +1,25 @@
 #include "cfg.hpp"
+#include "cpu_state.hpp"
 #include "image.hpp"
 #include "instruction.hpp"
+#include "interpreter.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <exception>
+#include <format>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 enum class Mode {
     Cfg,
-    Disassemble
+    Disassemble,
+    Interpret
 };
+
+constexpr std::uint64_t MAX_STEPS = 100'000'000;
 
 struct Options {
     Mode mode = Mode::Cfg;
@@ -26,7 +34,8 @@ static void print_usage() {
               << "  --entry ADDR   address to start from, can be repeated to add indirect jump targets\n"
               << "                 (default is the reset vector, or the base if there isn't one)\n"
               << "  --cfg          print functions and basic blocks\n"
-              << "  --disasm       print a linear disassembly\n";
+              << "  --disasm       print a linear disassembly\n"
+              << "  --interp       run it in the interpreter and print the final state\n";
 }
 
 static std::uint16_t parse_address(std::string text) {
@@ -51,6 +60,30 @@ static std::uint16_t parse_address(std::string text) {
     return static_cast<std::uint16_t>(value);
 }
 
+static void print_memory(const Memory& memory, std::uint16_t start, int rows) {
+    for (int row = 0; row < rows; ++row) {
+        std::string line = std::format("${:04X}:", start + row * 16);
+        for (int i = 0; i < 16; ++i) {
+            line += std::format(" {:02X}", memory[start + row * 16 + i]);
+        }
+        std::cout << line << '\n';
+    }
+}
+
+static void run(const Image& image, std::uint16_t entry) {
+    CPUState state;
+    auto memory = std::make_unique<Memory>();
+    std::ranges::copy(image.data(), memory->begin() + image.base());
+    push_return_address(state, *memory);
+
+    Interpreter interpreter(state, *memory, entry);
+    const std::uint32_t stop = interpreter.run(MAX_STEPS);
+
+    std::cout << describe_stop(stop) << '\n' << state.to_string() << '\n';
+    print_memory(*memory, 0x0000, 4);
+    print_memory(*memory, 0x0200, 1);
+}
+
 static Options parse_options(int argc, char* argv[]) {
     Options options;
 
@@ -72,6 +105,8 @@ static Options parse_options(int argc, char* argv[]) {
             options.mode = Mode::Cfg;
         } else if (arg == "--disasm") {
             options.mode = Mode::Disassemble;
+        } else if (arg == "--interp") {
+            options.mode = Mode::Interpret;
         } else if (arg.starts_with("-") || !options.input.empty()) {
             throw std::runtime_error("Unknown argument: " + arg);
         } else {
@@ -99,6 +134,11 @@ int main(int argc, char* argv[]) {
 
         if (options.mode == Mode::Disassemble) {
             print_disassembly(std::cout, image);
+            return 0;
+        }
+
+        if (options.mode == Mode::Interpret) {
+            run(image, options.entries.front());
             return 0;
         }
 
