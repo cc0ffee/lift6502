@@ -15,6 +15,9 @@ public:
 
     std::uint16_t pc() const { return pc_; }
 
+    // go through the $FFFE vector on BRK like the real thing instead of stopping
+    bool brk_uses_vector_{false};
+
 private:
     std::uint16_t read16(std::uint16_t addr) const;
     std::uint16_t read16_zero_page(std::uint8_t addr) const;

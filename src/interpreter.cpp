@@ -134,7 +134,7 @@ std::uint32_t Interpreter::run(std::uint64_t max_steps) {
             return stop;
         }
 
-        if (operation == Operation::RTS && pc_ == Stop::return_address) {
+        if ((operation == Operation::RTS || operation == Operation::RTI) && pc_ == Stop::return_address) {
             return Stop::return_address;
         }
     }
@@ -190,6 +190,20 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
         case Operation::BPL:
             branch(!state_.negative);
             break;
+        case Operation::BRK: {
+            if (!brk_uses_vector_) {
+                return Stop::brk;
+            }
+
+            // BRK has a padding byte after it
+            const std::uint16_t return_address = static_cast<std::uint16_t>(pc_ + 1);
+            push(static_cast<std::uint8_t>(return_address >> 8));
+            push(static_cast<std::uint8_t>(return_address & 0xFF));
+            push(state_.status() | StatusBit::brk);
+            state_.interrupt = 1;
+            pc_ = read16(0xFFFE);
+            break;
+        }
         case Operation::BVC:
             branch(!state_.overflow);
             break;
@@ -276,9 +290,15 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
         case Operation::PHA:
             push(state_.a);
             break;
+        case Operation::PHP:
+            push(state_.status() | StatusBit::brk);
+            break;
         case Operation::PLA:
             state_.a = pop();
             update_nz_flags(state_.a);
+            break;
+        case Operation::PLP:
+            state_.set_status(pop());
             break;
         case Operation::ROL: {
             const std::uint8_t old_carry = state_.carry;
@@ -294,6 +314,10 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
             update_nz_flags(target);
             break;
         }
+        case Operation::RTI:
+            state_.set_status(pop());
+            pc_ = pop16();
+            break;
         case Operation::RTS:
             pc_ = static_cast<std::uint16_t>(pop16() + 1);
             break;
@@ -341,8 +365,7 @@ std::uint32_t Interpreter::execute(Operation operation, AddressingMode mode, std
             state_.a = state_.y;
             update_nz_flags(state_.a);
             break;
-        default:
-            // not implemented yet
+        case Operation::Invalid:
             return Stop::unresolved;
     }
 
