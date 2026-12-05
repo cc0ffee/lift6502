@@ -41,15 +41,59 @@ void Interpreter::op_adc(std::uint8_t val) {
     const std::uint8_t a = state_.a;
     const int sum = a + val + state_.carry;
 
-    state_.carry = sum > 0xFF;
-    state_.overflow = (~(a ^ val) & (a ^ sum) & 0x80) != 0;
-    state_.a = static_cast<std::uint8_t>(sum);
-    update_nz_flags(state_.a);
+    if (!state_.decimal) {
+        state_.carry = sum > 0xFF;
+        state_.overflow = (~(a ^ val) & (a ^ sum) & 0x80) != 0;
+        state_.a = static_cast<std::uint8_t>(sum);
+        update_nz_flags(state_.a);
+        return;
+    }
+
+    // NMOS decimal mode: Z comes from the binary sum, N and V from halfway through the BCD fixup
+    int low = (a & 0x0F) + (val & 0x0F) + state_.carry;
+    if (low >= 0x0A) {
+        low = ((low + 0x06) & 0x0F) + 0x10;
+    }
+
+    int result = (a & 0xF0) + (val & 0xF0) + low;
+    state_.zero = (sum & 0xFF) == 0;
+    state_.negative = (result & 0x80) != 0;
+    state_.overflow = (~(a ^ val) & (a ^ result) & 0x80) != 0;
+
+    if (result >= 0xA0) {
+        result += 0x60;
+    }
+
+    state_.carry = result >= 0x100;
+    state_.a = static_cast<std::uint8_t>(result);
 }
 
 void Interpreter::op_sbc(std::uint8_t val) {
-    // A - val - borrow is the same as adding the inverse
-    op_adc(static_cast<std::uint8_t>(val ^ 0xFF));
+    const std::uint8_t a = state_.a;
+    const int borrow = 1 - state_.carry;
+    const int diff = a - val - borrow;
+
+    // all the flags come from the binary result, even in decimal mode
+    state_.carry = diff >= 0;
+    state_.overflow = ((a ^ val) & (a ^ diff) & 0x80) != 0;
+    update_nz_flags(static_cast<std::uint8_t>(diff));
+
+    if (!state_.decimal) {
+        state_.a = static_cast<std::uint8_t>(diff);
+        return;
+    }
+
+    int low = (a & 0x0F) - (val & 0x0F) - borrow;
+    if (low < 0) {
+        low = ((low - 0x06) & 0x0F) - 0x10;
+    }
+
+    int result = (a & 0xF0) - (val & 0xF0) + low;
+    if (result < 0) {
+        result -= 0x60;
+    }
+
+    state_.a = static_cast<std::uint8_t>(result);
 }
 
 std::uint16_t Interpreter::resolve_address(AddressingMode mode) {
