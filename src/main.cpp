@@ -3,17 +3,22 @@
 #include "image.hpp"
 #include "instruction.hpp"
 #include "interpreter.hpp"
+#include "lifter.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <format>
 #include <iostream>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/Support/FileSystem.h>
+#include <llvm/Support/raw_ostream.h>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 enum class Mode {
+    Lift,
     Cfg,
     Disassemble,
     Interpret
@@ -22,14 +27,17 @@ enum class Mode {
 constexpr std::uint64_t MAX_STEPS = 100'000'000;
 
 struct Options {
-    Mode mode = Mode::Cfg;
+    Mode mode = Mode::Lift;
     std::string input;
+    std::string output = "-";
     std::uint16_t base = 0x8000;
     std::vector<std::uint16_t> entries;
 };
 
 static void print_usage() {
     std::cerr << "Usage: lift6502 [binary] [options]\n"
+              << "Lifts a 6502 binary to LLVM IR.\n\n"
+              << "  -o FILE        where to write the IR (default is stdout)\n"
               << "  --base ADDR    address the binary is loaded at (default 0x8000)\n"
               << "  --entry ADDR   address to start from, can be repeated to add indirect jump targets\n"
               << "                 (default is the reset vector, or the base if there isn't one)\n"
@@ -97,7 +105,9 @@ static Options parse_options(int argc, char* argv[]) {
             return std::string(argv[++i]);
         };
 
-        if (arg == "--base") {
+        if (arg == "-o") {
+            options.output = next_arg();
+        } else if (arg == "--base") {
             options.base = parse_address(next_arg());
         } else if (arg == "--entry") {
             options.entries.push_back(parse_address(next_arg()));
@@ -115,6 +125,17 @@ static Options parse_options(int argc, char* argv[]) {
     }
 
     return options;
+}
+
+static void write_module(const llvm::Module& module, const std::string& path) {
+    std::error_code error;
+    llvm::raw_fd_ostream out(path, error, llvm::sys::fs::OF_Text);
+
+    if (error) {
+        throw std::runtime_error("Failed to write " + path + ": " + error.message());
+    }
+
+    module.print(out, nullptr);
 }
 
 int main(int argc, char* argv[]) {
@@ -143,7 +164,15 @@ int main(int argc, char* argv[]) {
         }
 
         const ControlFlow cfg(image, options.entries);
-        cfg.print(std::cout);
+
+        if (options.mode == Mode::Cfg) {
+            cfg.print(std::cout);
+            return 0;
+        }
+
+        llvm::LLVMContext context;
+        Lifter lifter(context, image, cfg);
+        write_module(*lifter.lift(), options.output);
     } catch (const std::exception& e) {
         std::cerr << "lift6502: " << e.what() << '\n';
         return 1;

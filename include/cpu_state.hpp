@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 
+// the order here has to match the %cpu struct in the lifter
 struct CPUState {
     std::uint8_t a = 0;
     std::uint8_t x = 0;

@@ -24,6 +24,7 @@ add_library(lift6502_core STATIC
     src/image.cpp
     src/instruction.cpp
     src/interpreter.cpp
+    src/lifter.cpp
 )
 
 target_include_directories(lift6502_core PUBLIC include)
