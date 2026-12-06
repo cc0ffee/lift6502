@@ -148,6 +148,10 @@ void Lifter::store(Field field, llvm::Value* val) {
     builder_.CreateStore(val, field_ptr(field));
 }
 
+llvm::Value* Lifter::load_flag(Field flag) {
+    return builder_.CreateICmpNE(load(flag), builder_.getInt8(0));
+}
+
 void Lifter::store_flag(Field flag, llvm::Value* condition) {
     store(flag, builder_.CreateZExt(condition, builder_.getInt8Ty()));
 }
@@ -226,6 +230,23 @@ void Lifter::compare_register(Field reg, llvm::Value* val) {
     update_nz_flags(builder_.CreateSub(current, val));
 }
 
+void Lifter::branch(const Instruction& instruction, llvm::Value* condition) {
+    llvm::BasicBlock* taken = nullptr;
+
+    if (instruction.target() == instruction.address) {
+        taken = create_block(std::format("trap_{:04X}", instruction.address));
+    } else {
+        taken = blocks_.at(instruction.target());
+    }
+
+    builder_.CreateCondBr(condition, taken, blocks_.at(instruction.next()));
+
+    if (instruction.target() == instruction.address) {
+        builder_.SetInsertPoint(taken);
+        stop(Stop::trap, instruction.address);
+    }
+}
+
 template <typename Op> void Lifter::read_modify_write(const Instruction& instruction, Op op) {
     if (instruction.opcode.mode == AddressingMode::Accumulator) {
         load_register(A, op(load(A)));
@@ -239,6 +260,10 @@ template <typename Op> void Lifter::read_modify_write(const Instruction& instruc
 }
 
 void Lifter::lift_instruction(const Instruction& instruction) {
+    auto load_not_flag = [&](Field flag) {
+        return builder_.CreateNot(load_flag(flag));
+    };
+
     auto add_to_register = [&](Field reg, int val) {
         load_register(reg, builder_.CreateAdd(load(reg), builder_.getInt8(static_cast<std::uint8_t>(val))));
     };
@@ -256,6 +281,15 @@ void Lifter::lift_instruction(const Instruction& instruction) {
                 return builder_.CreateShl(val, 1);
             });
             break;
+        case Operation::BCC:
+            branch(instruction, load_not_flag(Carry));
+            break;
+        case Operation::BCS:
+            branch(instruction, load_flag(Carry));
+            break;
+        case Operation::BEQ:
+            branch(instruction, load_flag(Zero));
+            break;
         case Operation::BIT: {
             llvm::Value* val = read_operand(instruction);
             store_flag(Zero, builder_.CreateICmpEQ(builder_.CreateAnd(load(A), val), builder_.getInt8(0)));
@@ -263,8 +297,23 @@ void Lifter::lift_instruction(const Instruction& instruction) {
             store(Negative, builder_.CreateLShr(val, 7));
             break;
         }
+        case Operation::BMI:
+            branch(instruction, load_flag(Negative));
+            break;
+        case Operation::BNE:
+            branch(instruction, load_not_flag(Zero));
+            break;
+        case Operation::BPL:
+            branch(instruction, load_not_flag(Negative));
+            break;
         case Operation::BRK:
             stop(Stop::brk, instruction.address);
+            break;
+        case Operation::BVC:
+            branch(instruction, load_not_flag(Overflow));
+            break;
+        case Operation::BVS:
+            branch(instruction, load_flag(Overflow));
             break;
         case Operation::CLC:
             store(Carry, builder_.getInt8(0));
@@ -311,6 +360,15 @@ void Lifter::lift_instruction(const Instruction& instruction) {
             break;
         case Operation::INY:
             add_to_register(Y, 1);
+            break;
+        case Operation::JMP:
+            if (instruction.opcode.mode == AddressingMode::Indirect) {
+                throw std::runtime_error("Not implemented: " + instruction.to_string());
+            } else if (instruction.target() == instruction.address) {
+                stop(Stop::trap, instruction.address);
+            } else {
+                builder_.CreateBr(blocks_.at(instruction.target()));
+            }
             break;
         case Operation::LDA:
             load_register(A, read_operand(instruction));

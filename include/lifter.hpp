@@ -42,7 +42,8 @@ private:
     llvm::Value* field_ptr(Field field);
     llvm::Value* load(Field field);
     void store(Field field, llvm::Value* val);
-    // flags are kept as i8 0/1
+    // flags are kept as i8 0/1, these go from and to i1
+    llvm::Value* load_flag(Field flag);
     void store_flag(Field flag, llvm::Value* condition);
     void update_nz_flags(llvm::Value* val);
 
@@ -56,6 +57,7 @@ private:
 
     void compare_register(Field reg, llvm::Value* val);
     void load_register(Field reg, llvm::Value* val);
+    void branch(const Instruction& instruction, llvm::Value* condition);
     // for ASL, INC etc. where the same place gets read and written back
     template <typename Op> void read_modify_write(const Instruction& instruction, Op op);
 
