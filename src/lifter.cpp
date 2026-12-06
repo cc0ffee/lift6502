@@ -184,10 +184,54 @@ void Lifter::load_register(Field reg, llvm::Value* val) {
     update_nz_flags(val);
 }
 
+void Lifter::compare_register(Field reg, llvm::Value* val) {
+    llvm::Value* current = load(reg);
+    store_flag(Carry, builder_.CreateICmpUGE(current, val));
+    update_nz_flags(builder_.CreateSub(current, val));
+}
+
 void Lifter::lift_instruction(const Instruction& instruction) {
+    auto add_to_register = [&](Field reg, int val) {
+        load_register(reg, builder_.CreateAdd(load(reg), builder_.getInt8(static_cast<std::uint8_t>(val))));
+    };
+
     switch (instruction.opcode.operation) {
+        case Operation::AND:
+            load_register(A, builder_.CreateAnd(load(A), read_operand(instruction)));
+            break;
+        case Operation::BIT: {
+            llvm::Value* val = read_operand(instruction);
+            store_flag(Zero, builder_.CreateICmpEQ(builder_.CreateAnd(load(A), val), builder_.getInt8(0)));
+            store(Overflow, builder_.CreateAnd(builder_.CreateLShr(val, 6), 1));
+            store(Negative, builder_.CreateLShr(val, 7));
+            break;
+        }
         case Operation::BRK:
             stop(Stop::brk, instruction.address);
+            break;
+        case Operation::CMP:
+            compare_register(A, read_operand(instruction));
+            break;
+        case Operation::CPX:
+            compare_register(X, read_operand(instruction));
+            break;
+        case Operation::CPY:
+            compare_register(Y, read_operand(instruction));
+            break;
+        case Operation::DEX:
+            add_to_register(X, -1);
+            break;
+        case Operation::DEY:
+            add_to_register(Y, -1);
+            break;
+        case Operation::EOR:
+            load_register(A, builder_.CreateXor(load(A), read_operand(instruction)));
+            break;
+        case Operation::INX:
+            add_to_register(X, 1);
+            break;
+        case Operation::INY:
+            add_to_register(Y, 1);
             break;
         case Operation::LDA:
             load_register(A, read_operand(instruction));
@@ -199,6 +243,9 @@ void Lifter::lift_instruction(const Instruction& instruction) {
             load_register(Y, read_operand(instruction));
             break;
         case Operation::NOP:
+            break;
+        case Operation::ORA:
+            load_register(A, builder_.CreateOr(load(A), read_operand(instruction)));
             break;
         case Operation::STA:
             write_memory(resolve_address(instruction), load(A));

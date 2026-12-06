@@ -52,6 +52,7 @@ private:
     llvm::Value* resolve_address(const Instruction& instruction);
     llvm::Value* read_operand(const Instruction& instruction);
 
+    void compare_register(Field reg, llvm::Value* val);
     void load_register(Field reg, llvm::Value* val);
 
     void stop(std::uint32_t reason, std::uint16_t pc);
