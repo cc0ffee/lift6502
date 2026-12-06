@@ -29,6 +29,8 @@ private:
     };
 
     void declare_functions();
+    void create_adc();
+    void create_sbc();
 
     void lift_function(const Function& function);
     void lift_block(const BasicBlock& block);
@@ -67,6 +69,8 @@ private:
 
     llvm::StructType* cpu_type_ = nullptr;
     std::map<std::uint16_t, llvm::Function*> subs_{};
+    llvm::Function* adc_ = nullptr;
+    llvm::Function* sbc_ = nullptr;
 
     // for the function being lifted right now
     llvm::Function* function_ = nullptr;

@@ -15,6 +15,8 @@ Lifter::Lifter(llvm::LLVMContext& context, const Image& image, const ControlFlow
 
 std::unique_ptr<llvm::Module> Lifter::lift() {
     declare_functions();
+    create_adc();
+    create_sbc();
 
     for (const auto& [entry, function] : cfg_.functions()) {
         lift_function(function);
@@ -32,20 +34,54 @@ std::unique_ptr<llvm::Module> Lifter::lift() {
 void Lifter::declare_functions() {
     llvm::Type* ptr = builder_.getPtrTy();
     auto* sub_type = llvm::FunctionType::get(builder_.getInt32Ty(), {ptr, ptr}, false);
+    auto* helper_type = llvm::FunctionType::get(builder_.getVoidTy(), {ptr, builder_.getInt8Ty()}, false);
 
     for (const auto& [entry, function] : cfg_.functions()) {
         auto* sub = llvm::Function::Create(sub_type, llvm::Function::InternalLinkage, std::format("sub_{:04X}", entry), *module_);
         subs_[entry] = sub;
     }
 
+    adc_ = llvm::Function::Create(helper_type, llvm::Function::InternalLinkage, "adc", *module_);
+    sbc_ = llvm::Function::Create(helper_type, llvm::Function::InternalLinkage, "sbc", *module_);
+
     // the cpu state and the address space never overlap. Telling LLVM is what lets it
     // keep registers out of memory around every store
     for (llvm::Function& function : *module_) {
         function.getArg(0)->setName("cpu");
         function.addParamAttr(0, llvm::Attribute::NoAlias);
-        function.getArg(1)->setName("mem");
-        function.addParamAttr(1, llvm::Attribute::NoAlias);
+
+        if (function.getArg(1)->getType()->isPointerTy()) {
+            function.getArg(1)->setName("mem");
+            function.addParamAttr(1, llvm::Attribute::NoAlias);
+        } else {
+            function.getArg(1)->setName("val");
+        }
     }
+}
+
+void Lifter::create_adc() {
+    begin_function(adc_);
+    llvm::Type* i16 = builder_.getInt16Ty();
+
+    llvm::Value* a = builder_.CreateZExt(load(A), i16);
+    llvm::Value* val = builder_.CreateZExt(adc_->getArg(1), i16);
+    llvm::Value* carry = builder_.CreateZExt(load(Carry), i16);
+    llvm::Value* sum = builder_.CreateAdd(builder_.CreateAdd(a, val), carry, "sum");
+    llvm::Value* same_sign = builder_.CreateNot(builder_.CreateXor(a, val));
+    llvm::Value* bits = builder_.CreateAnd(same_sign, builder_.CreateXor(a, sum));
+
+    store_flag(Carry, builder_.CreateICmpUGT(sum, builder_.getInt16(0xFF)));
+    store_flag(Overflow, builder_.CreateICmpNE(builder_.CreateAnd(bits, 0x80), builder_.getInt16(0)));
+    load_register(A, builder_.CreateTrunc(sum, builder_.getInt8Ty()));
+    builder_.CreateRetVoid();
+}
+
+void Lifter::create_sbc() {
+    begin_function(sbc_);
+
+    // A - val - borrow is the same as adding the inverse
+    builder_.CreateCall(adc_, {cpu_, builder_.CreateNot(sbc_->getArg(1))});
+    builder_.CreateRetVoid();
 }
 
 void Lifter::begin_function(llvm::Function* function) {
@@ -208,6 +244,9 @@ void Lifter::lift_instruction(const Instruction& instruction) {
     };
 
     switch (instruction.opcode.operation) {
+        case Operation::ADC:
+            builder_.CreateCall(adc_, {cpu_, read_operand(instruction)});
+            break;
         case Operation::AND:
             load_register(A, builder_.CreateAnd(load(A), read_operand(instruction)));
             break;
@@ -226,6 +265,18 @@ void Lifter::lift_instruction(const Instruction& instruction) {
         }
         case Operation::BRK:
             stop(Stop::brk, instruction.address);
+            break;
+        case Operation::CLC:
+            store(Carry, builder_.getInt8(0));
+            break;
+        case Operation::CLD:
+            store(Decimal, builder_.getInt8(0));
+            break;
+        case Operation::CLI:
+            store(Interrupt, builder_.getInt8(0));
+            break;
+        case Operation::CLV:
+            store(Overflow, builder_.getInt8(0));
             break;
         case Operation::CMP:
             compare_register(A, read_operand(instruction));
@@ -294,6 +345,18 @@ void Lifter::lift_instruction(const Instruction& instruction) {
                 store(Carry, builder_.CreateAnd(val, 1));
                 return builder_.CreateOr(builder_.CreateLShr(val, 1), builder_.CreateShl(old_carry, 7));
             });
+            break;
+        case Operation::SBC:
+            builder_.CreateCall(sbc_, {cpu_, read_operand(instruction)});
+            break;
+        case Operation::SEC:
+            store(Carry, builder_.getInt8(1));
+            break;
+        case Operation::SED:
+            store(Decimal, builder_.getInt8(1));
+            break;
+        case Operation::SEI:
+            store(Interrupt, builder_.getInt8(1));
             break;
         case Operation::STA:
             write_memory(resolve_address(instruction), load(A));
