@@ -99,10 +99,133 @@ void Lifter::stop(std::uint32_t reason, std::uint16_t pc) {
     builder_.CreateRet(builder_.getInt32(reason | pc));
 }
 
+llvm::Value* Lifter::field_ptr(Field field) {
+    return builder_.CreateStructGEP(cpu_type_, cpu_, field);
+}
+
+llvm::Value* Lifter::load(Field field) {
+    static constexpr const char* names[] = {"a", "x", "y", "sp", "c", "z", "i", "d", "v", "n"};
+    return builder_.CreateLoad(builder_.getInt8Ty(), field_ptr(field), names[field]);
+}
+
+void Lifter::store(Field field, llvm::Value* val) {
+    builder_.CreateStore(val, field_ptr(field));
+}
+
+void Lifter::store_flag(Field flag, llvm::Value* condition) {
+    store(flag, builder_.CreateZExt(condition, builder_.getInt8Ty()));
+}
+
+void Lifter::update_nz_flags(llvm::Value* val) {
+    store_flag(Zero, builder_.CreateICmpEQ(val, builder_.getInt8(0)));
+    store(Negative, builder_.CreateLShr(val, 7));
+}
+
+llvm::Value* Lifter::read_memory(llvm::Value* addr) {
+    llvm::Value* index = builder_.CreateZExt(addr, builder_.getInt64Ty());
+    return builder_.CreateLoad(builder_.getInt8Ty(), builder_.CreateInBoundsGEP(builder_.getInt8Ty(), mem_, index));
+}
+
+void Lifter::write_memory(llvm::Value* addr, llvm::Value* val) {
+    llvm::Value* index = builder_.CreateZExt(addr, builder_.getInt64Ty());
+    builder_.CreateStore(val, builder_.CreateInBoundsGEP(builder_.getInt8Ty(), mem_, index));
+}
+
+llvm::Value* Lifter::make16(llvm::Value* low, llvm::Value* high) {
+    llvm::Type* i16 = builder_.getInt16Ty();
+    return builder_.CreateOr(builder_.CreateZExt(low, i16), builder_.CreateShl(builder_.CreateZExt(high, i16), 8));
+}
+
+// addr is an i8 so the + 1 wraps around inside of the zero page
+llvm::Value* Lifter::read16_zero_page(llvm::Value* addr) {
+    llvm::Value* low = read_memory(addr);
+    llvm::Value* high = read_memory(builder_.CreateAdd(addr, builder_.getInt8(1)));
+    return make16(low, high);
+}
+
+llvm::Value* Lifter::resolve_address(const Instruction& instruction) {
+    llvm::Type* i16 = builder_.getInt16Ty();
+    llvm::Value* operand8 = builder_.getInt8(static_cast<std::uint8_t>(instruction.operand));
+    llvm::Value* operand16 = builder_.getInt16(instruction.operand);
+
+    switch (instruction.opcode.mode) {
+        case AddressingMode::ZeroPage:
+        case AddressingMode::Absolute:
+            return operand16;
+        case AddressingMode::ZeroPageX:
+            return builder_.CreateZExt(builder_.CreateAdd(operand8, load(X)), i16);
+        case AddressingMode::ZeroPageY:
+            return builder_.CreateZExt(builder_.CreateAdd(operand8, load(Y)), i16);
+        case AddressingMode::AbsoluteX:
+            return builder_.CreateAdd(operand16, builder_.CreateZExt(load(X), i16));
+        case AddressingMode::AbsoluteY:
+            return builder_.CreateAdd(operand16, builder_.CreateZExt(load(Y), i16));
+        case AddressingMode::IndexedIndirect:
+            return read16_zero_page(builder_.CreateAdd(operand8, load(X)));
+        case AddressingMode::IndirectIndexed:
+            return builder_.CreateAdd(read16_zero_page(operand8), builder_.CreateZExt(load(Y), i16));
+        default:
+            break;
+    }
+
+    throw std::runtime_error("No address for " + instruction.to_string());
+}
+
+llvm::Value* Lifter::read_operand(const Instruction& instruction) {
+    if (instruction.opcode.mode == AddressingMode::Immediate) {
+        return builder_.getInt8(static_cast<std::uint8_t>(instruction.operand));
+    }
+
+    return read_memory(resolve_address(instruction));
+}
+
+void Lifter::load_register(Field reg, llvm::Value* val) {
+    store(reg, val);
+    update_nz_flags(val);
+}
+
 void Lifter::lift_instruction(const Instruction& instruction) {
     switch (instruction.opcode.operation) {
         case Operation::BRK:
             stop(Stop::brk, instruction.address);
+            break;
+        case Operation::LDA:
+            load_register(A, read_operand(instruction));
+            break;
+        case Operation::LDX:
+            load_register(X, read_operand(instruction));
+            break;
+        case Operation::LDY:
+            load_register(Y, read_operand(instruction));
+            break;
+        case Operation::NOP:
+            break;
+        case Operation::STA:
+            write_memory(resolve_address(instruction), load(A));
+            break;
+        case Operation::STX:
+            write_memory(resolve_address(instruction), load(X));
+            break;
+        case Operation::STY:
+            write_memory(resolve_address(instruction), load(Y));
+            break;
+        case Operation::TAX:
+            load_register(X, load(A));
+            break;
+        case Operation::TAY:
+            load_register(Y, load(A));
+            break;
+        case Operation::TSX:
+            load_register(X, load(SP));
+            break;
+        case Operation::TXA:
+            load_register(A, load(X));
+            break;
+        case Operation::TXS:
+            store(SP, load(X));
+            break;
+        case Operation::TYA:
+            load_register(A, load(Y));
             break;
         default:
             throw std::runtime_error("Not implemented: " + instruction.to_string());

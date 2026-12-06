@@ -37,6 +37,23 @@ private:
     void begin_function(llvm::Function* function);
     llvm::BasicBlock* create_block(const llvm::Twine& name);
 
+    llvm::Value* field_ptr(Field field);
+    llvm::Value* load(Field field);
+    void store(Field field, llvm::Value* val);
+    // flags are kept as i8 0/1
+    void store_flag(Field flag, llvm::Value* condition);
+    void update_nz_flags(llvm::Value* val);
+
+    llvm::Value* read_memory(llvm::Value* addr);
+    void write_memory(llvm::Value* addr, llvm::Value* val);
+    llvm::Value* read16_zero_page(llvm::Value* addr);
+    llvm::Value* make16(llvm::Value* low, llvm::Value* high);
+
+    llvm::Value* resolve_address(const Instruction& instruction);
+    llvm::Value* read_operand(const Instruction& instruction);
+
+    void load_register(Field reg, llvm::Value* val);
+
     void stop(std::uint32_t reason, std::uint16_t pc);
 
     llvm::LLVMContext& context_;
