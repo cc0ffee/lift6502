@@ -190,6 +190,18 @@ void Lifter::compare_register(Field reg, llvm::Value* val) {
     update_nz_flags(builder_.CreateSub(current, val));
 }
 
+template <typename Op> void Lifter::read_modify_write(const Instruction& instruction, Op op) {
+    if (instruction.opcode.mode == AddressingMode::Accumulator) {
+        load_register(A, op(load(A)));
+        return;
+    }
+
+    llvm::Value* address = resolve_address(instruction);
+    llvm::Value* result = op(read_memory(address));
+    write_memory(address, result);
+    update_nz_flags(result);
+}
+
 void Lifter::lift_instruction(const Instruction& instruction) {
     auto add_to_register = [&](Field reg, int val) {
         load_register(reg, builder_.CreateAdd(load(reg), builder_.getInt8(static_cast<std::uint8_t>(val))));
@@ -198,6 +210,12 @@ void Lifter::lift_instruction(const Instruction& instruction) {
     switch (instruction.opcode.operation) {
         case Operation::AND:
             load_register(A, builder_.CreateAnd(load(A), read_operand(instruction)));
+            break;
+        case Operation::ASL:
+            read_modify_write(instruction, [&](llvm::Value* val) {
+                store(Carry, builder_.CreateLShr(val, 7));
+                return builder_.CreateShl(val, 1);
+            });
             break;
         case Operation::BIT: {
             llvm::Value* val = read_operand(instruction);
@@ -218,6 +236,11 @@ void Lifter::lift_instruction(const Instruction& instruction) {
         case Operation::CPY:
             compare_register(Y, read_operand(instruction));
             break;
+        case Operation::DEC:
+            read_modify_write(instruction, [&](llvm::Value* val) {
+                return builder_.CreateSub(val, builder_.getInt8(1));
+            });
+            break;
         case Operation::DEX:
             add_to_register(X, -1);
             break;
@@ -226,6 +249,11 @@ void Lifter::lift_instruction(const Instruction& instruction) {
             break;
         case Operation::EOR:
             load_register(A, builder_.CreateXor(load(A), read_operand(instruction)));
+            break;
+        case Operation::INC:
+            read_modify_write(instruction, [&](llvm::Value* val) {
+                return builder_.CreateAdd(val, builder_.getInt8(1));
+            });
             break;
         case Operation::INX:
             add_to_register(X, 1);
@@ -242,10 +270,30 @@ void Lifter::lift_instruction(const Instruction& instruction) {
         case Operation::LDY:
             load_register(Y, read_operand(instruction));
             break;
+        case Operation::LSR:
+            read_modify_write(instruction, [&](llvm::Value* val) {
+                store(Carry, builder_.CreateAnd(val, 1));
+                return builder_.CreateLShr(val, 1);
+            });
+            break;
         case Operation::NOP:
             break;
         case Operation::ORA:
             load_register(A, builder_.CreateOr(load(A), read_operand(instruction)));
+            break;
+        case Operation::ROL:
+            read_modify_write(instruction, [&](llvm::Value* val) {
+                llvm::Value* old_carry = load(Carry);
+                store(Carry, builder_.CreateLShr(val, 7));
+                return builder_.CreateOr(builder_.CreateShl(val, 1), old_carry);
+            });
+            break;
+        case Operation::ROR:
+            read_modify_write(instruction, [&](llvm::Value* val) {
+                llvm::Value* old_carry = load(Carry);
+                store(Carry, builder_.CreateAnd(val, 1));
+                return builder_.CreateOr(builder_.CreateLShr(val, 1), builder_.CreateShl(old_carry, 7));
+            });
             break;
         case Operation::STA:
             write_memory(resolve_address(instruction), load(A));

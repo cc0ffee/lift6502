@@ -54,6 +54,8 @@ private:
 
     void compare_register(Field reg, llvm::Value* val);
     void load_register(Field reg, llvm::Value* val);
+    // for ASL, INC etc. where the same place gets read and written back
+    template <typename Op> void read_modify_write(const Instruction& instruction, Op op);
 
     void stop(std::uint32_t reason, std::uint16_t pc);
 
