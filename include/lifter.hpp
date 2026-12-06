@@ -35,6 +35,7 @@ private:
     void lift_function(const Function& function);
     void lift_block(const BasicBlock& block);
     void lift_instruction(const Instruction& instruction);
+    void lift_jsr(const Instruction& instruction);
 
     void begin_function(llvm::Function* function);
     llvm::BasicBlock* create_block(const llvm::Twine& name);
@@ -52,6 +53,10 @@ private:
     llvm::Value* read16_zero_page(llvm::Value* addr);
     llvm::Value* make16(llvm::Value* low, llvm::Value* high);
 
+    void push(llvm::Value* val);
+    llvm::Value* pop();
+    llvm::Value* pop16();
+
     llvm::Value* resolve_address(const Instruction& instruction);
     llvm::Value* read_operand(const Instruction& instruction);
 
@@ -60,6 +65,9 @@ private:
     void branch(const Instruction& instruction, llvm::Value* condition);
     // for ASL, INC etc. where the same place gets read and written back
     template <typename Op> void read_modify_write(const Instruction& instruction, Op op);
+
+    llvm::Value* status();
+    void set_status(llvm::Value* val);
 
     void stop(std::uint32_t reason, std::uint16_t pc);
 

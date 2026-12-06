@@ -183,6 +183,24 @@ llvm::Value* Lifter::read16_zero_page(llvm::Value* addr) {
     return make16(low, high);
 }
 
+void Lifter::push(llvm::Value* val) {
+    llvm::Value* sp = load(SP);
+    write_memory(make16(sp, builder_.getInt8(0x01)), val);
+    store(SP, builder_.CreateSub(sp, builder_.getInt8(1)));
+}
+
+llvm::Value* Lifter::pop() {
+    llvm::Value* sp = builder_.CreateAdd(load(SP), builder_.getInt8(1));
+    store(SP, sp);
+    return read_memory(make16(sp, builder_.getInt8(0x01)));
+}
+
+llvm::Value* Lifter::pop16() {
+    llvm::Value* low = pop();
+    llvm::Value* high = pop();
+    return make16(low, high);
+}
+
 llvm::Value* Lifter::resolve_address(const Instruction& instruction) {
     llvm::Type* i16 = builder_.getInt16Ty();
     llvm::Value* operand8 = builder_.getInt8(static_cast<std::uint8_t>(instruction.operand));
@@ -259,7 +277,55 @@ template <typename Op> void Lifter::read_modify_write(const Instruction& instruc
     update_nz_flags(result);
 }
 
+llvm::Value* Lifter::status() {
+    llvm::Value* result = builder_.getInt8(StatusBit::unused);
+
+    auto add = [&](Field flag, unsigned bit) {
+        result = builder_.CreateOr(result, builder_.CreateShl(load(flag), bit));
+    };
+
+    add(Carry, 0);
+    add(Zero, 1);
+    add(Interrupt, 2);
+    add(Decimal, 3);
+    add(Overflow, 6);
+    add(Negative, 7);
+    return result;
+}
+
+void Lifter::set_status(llvm::Value* val) {
+    auto extract = [&](Field flag, unsigned bit) {
+        store(flag, builder_.CreateAnd(builder_.CreateLShr(val, bit), 1));
+    };
+
+    extract(Carry, 0);
+    extract(Zero, 1);
+    extract(Interrupt, 2);
+    extract(Decimal, 3);
+    extract(Overflow, 6);
+    extract(Negative, 7);
+}
+
+void Lifter::lift_jsr(const Instruction& instruction) {
+    // pushes the address of its own last byte, RTS makes up for it
+    const auto return_address = static_cast<std::uint16_t>(instruction.next() - 1);
+    push(builder_.getInt8(static_cast<std::uint8_t>(return_address >> 8)));
+    push(builder_.getInt8(static_cast<std::uint8_t>(return_address & 0xFF)));
+
+    const auto sub = subs_.find(instruction.target());
+
+    if (sub == subs_.end()) {
+        stop(Stop::unresolved, instruction.target());
+        return;
+    }
+
+    builder_.CreateCall(sub->second, {cpu_, mem_});
+    builder_.CreateBr(blocks_.at(instruction.next()));
+}
+
 void Lifter::lift_instruction(const Instruction& instruction) {
+    llvm::Type* i32 = builder_.getInt32Ty();
+
     auto load_not_flag = [&](Field flag) {
         return builder_.CreateNot(load_flag(flag));
     };
@@ -370,6 +436,9 @@ void Lifter::lift_instruction(const Instruction& instruction) {
                 builder_.CreateBr(blocks_.at(instruction.target()));
             }
             break;
+        case Operation::JSR:
+            lift_jsr(instruction);
+            break;
         case Operation::LDA:
             load_register(A, read_operand(instruction));
             break;
@@ -390,6 +459,18 @@ void Lifter::lift_instruction(const Instruction& instruction) {
         case Operation::ORA:
             load_register(A, builder_.CreateOr(load(A), read_operand(instruction)));
             break;
+        case Operation::PHA:
+            push(load(A));
+            break;
+        case Operation::PHP:
+            push(builder_.CreateOr(status(), StatusBit::brk));
+            break;
+        case Operation::PLA:
+            load_register(A, pop());
+            break;
+        case Operation::PLP:
+            set_status(pop());
+            break;
         case Operation::ROL:
             read_modify_write(instruction, [&](llvm::Value* val) {
                 llvm::Value* old_carry = load(Carry);
@@ -403,6 +484,13 @@ void Lifter::lift_instruction(const Instruction& instruction) {
                 store(Carry, builder_.CreateAnd(val, 1));
                 return builder_.CreateOr(builder_.CreateLShr(val, 1), builder_.CreateShl(old_carry, 7));
             });
+            break;
+        case Operation::RTI:
+            set_status(pop());
+            builder_.CreateRet(builder_.CreateZExt(pop16(), i32));
+            break;
+        case Operation::RTS:
+            builder_.CreateRet(builder_.CreateZExt(builder_.CreateAdd(pop16(), builder_.getInt16(1)), i32));
             break;
         case Operation::SBC:
             builder_.CreateCall(sbc_, {cpu_, read_operand(instruction)});
