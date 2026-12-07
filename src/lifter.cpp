@@ -351,8 +351,14 @@ void Lifter::lift_jsr(const Instruction& instruction) {
         return;
     }
 
-    builder_.CreateCall(sub->second, {cpu_, mem_});
-    builder_.CreateBr(blocks_.at(instruction.next()));
+    // normally the callee comes back with the address right after the JSR. If it doesn't then it
+    // messed with the stack (or stopped), so pass it up until someone is expecting that address
+    llvm::Value* pc = builder_.CreateCall(sub->second, {cpu_, mem_}, "pc");
+    llvm::BasicBlock* unwind = create_block(std::format("unwind_{:04X}", instruction.address));
+    builder_.CreateCondBr(builder_.CreateICmpEQ(pc, builder_.getInt32(instruction.next())), blocks_.at(instruction.next()), unwind);
+
+    builder_.SetInsertPoint(unwind);
+    builder_.CreateRet(pc);
 }
 
 void Lifter::lift_instruction(const Instruction& instruction) {
