@@ -22,6 +22,8 @@ std::unique_ptr<llvm::Module> Lifter::lift() {
         lift_function(function);
     }
 
+    create_dispatch();
+
     std::string error;
     llvm::raw_string_ostream stream(error);
     if (llvm::verifyModule(*module_, &stream)) {
@@ -35,6 +37,7 @@ void Lifter::declare_functions() {
     llvm::Type* ptr = builder_.getPtrTy();
     auto* sub_type = llvm::FunctionType::get(builder_.getInt32Ty(), {ptr, ptr}, false);
     auto* helper_type = llvm::FunctionType::get(builder_.getVoidTy(), {ptr, builder_.getInt8Ty()}, false);
+    auto* dispatch_type = llvm::FunctionType::get(builder_.getInt32Ty(), {ptr, ptr, builder_.getInt16Ty()}, false);
 
     for (const auto& [entry, function] : cfg_.functions()) {
         auto* sub = llvm::Function::Create(sub_type, llvm::Function::InternalLinkage, std::format("sub_{:04X}", entry), *module_);
@@ -43,6 +46,8 @@ void Lifter::declare_functions() {
 
     adc_ = llvm::Function::Create(helper_type, llvm::Function::InternalLinkage, "adc", *module_);
     sbc_ = llvm::Function::Create(helper_type, llvm::Function::InternalLinkage, "sbc", *module_);
+    dispatch_ = llvm::Function::Create(dispatch_type, llvm::Function::ExternalLinkage, "lift6502_run", *module_);
+    dispatch_->getArg(2)->setName("pc");
 
     // the cpu state and the address space never overlap. Telling LLVM is what lets it
     // keep registers out of memory around every store
@@ -57,6 +62,28 @@ void Lifter::declare_functions() {
             function.getArg(1)->setName("val");
         }
     }
+}
+
+// jumps from a runtime PC to whatever was lifted for it
+void Lifter::create_dispatch() {
+    begin_function(dispatch_);
+    llvm::Value* pc = dispatch_->getArg(2);
+
+    llvm::BasicBlock* unresolved = create_block("unresolved");
+    auto* table = builder_.CreateSwitch(pc, unresolved, static_cast<unsigned>(subs_.size()));
+
+    for (const auto& [entry, sub] : subs_) {
+        llvm::BasicBlock* block = create_block(std::format("call_{:04X}", entry));
+        table->addCase(builder_.getInt16(entry), block);
+
+        builder_.SetInsertPoint(block);
+        llvm::CallInst* call = builder_.CreateCall(sub, {cpu_, mem_});
+        call->setTailCallKind(llvm::CallInst::TCK_Tail);
+        builder_.CreateRet(call);
+    }
+
+    builder_.SetInsertPoint(unresolved);
+    builder_.CreateRet(builder_.CreateOr(builder_.CreateZExt(pc, builder_.getInt32Ty()), Stop::unresolved));
 }
 
 void Lifter::create_adc() {
@@ -218,6 +245,11 @@ llvm::Value* Lifter::resolve_address(const Instruction& instruction) {
             return builder_.CreateAdd(operand16, builder_.CreateZExt(load(X), i16));
         case AddressingMode::AbsoluteY:
             return builder_.CreateAdd(operand16, builder_.CreateZExt(load(Y), i16));
+        case AddressingMode::Indirect: {
+            // JMP ($10FF) reads $10FF and $1000
+            const std::uint16_t high_address = (instruction.operand & 0xFF00) | static_cast<std::uint8_t>(instruction.operand + 1);
+            return make16(read_memory(operand16), read_memory(builder_.getInt16(high_address)));
+        }
         case AddressingMode::IndexedIndirect:
             return read16_zero_page(builder_.CreateAdd(operand8, load(X)));
         case AddressingMode::IndirectIndexed:
@@ -429,7 +461,10 @@ void Lifter::lift_instruction(const Instruction& instruction) {
             break;
         case Operation::JMP:
             if (instruction.opcode.mode == AddressingMode::Indirect) {
-                throw std::runtime_error("Not implemented: " + instruction.to_string());
+                // whatever it lands on will RTS for us, so its PC is ours too
+                llvm::CallInst* call = builder_.CreateCall(dispatch_, {cpu_, mem_, resolve_address(instruction)}, "pc");
+                call->setTailCallKind(llvm::CallInst::TCK_Tail);
+                builder_.CreateRet(call);
             } else if (instruction.target() == instruction.address) {
                 stop(Stop::trap, instruction.address);
             } else {
@@ -531,7 +566,8 @@ void Lifter::lift_instruction(const Instruction& instruction) {
         case Operation::TYA:
             load_register(A, load(Y));
             break;
-        default:
-            throw std::runtime_error("Not implemented: " + instruction.to_string());
+        case Operation::Invalid:
+            stop(Stop::unresolved, instruction.address);
+            break;
     }
 }

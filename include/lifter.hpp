@@ -29,6 +29,7 @@ private:
     };
 
     void declare_functions();
+    void create_dispatch();
     void create_adc();
     void create_sbc();
 
@@ -79,6 +80,7 @@ private:
 
     llvm::StructType* cpu_type_ = nullptr;
     std::map<std::uint16_t, llvm::Function*> subs_{};
+    llvm::Function* dispatch_ = nullptr;
     llvm::Function* adc_ = nullptr;
     llvm::Function* sbc_ = nullptr;
 
