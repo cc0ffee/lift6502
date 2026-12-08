@@ -2,6 +2,7 @@
 #include "cfg.hpp"
 #include "image.hpp"
 #include "instruction.hpp"
+#include <array>
 #include <cstdint>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LLVMContext.h>
@@ -41,7 +42,6 @@ private:
     void begin_function(llvm::Function* function);
     llvm::BasicBlock* create_block(const llvm::Twine& name);
 
-    llvm::Value* field_ptr(Field field);
     llvm::Value* load(Field field);
     void store(Field field, llvm::Value* val);
     // flags are kept as i8 0/1, these go from and to i1
@@ -88,5 +88,6 @@ private:
     llvm::Function* function_ = nullptr;
     llvm::Value* cpu_ = nullptr;
     llvm::Value* mem_ = nullptr;
+    std::array<llvm::Value*, FieldCount> fields_{};
     std::map<std::uint16_t, llvm::BasicBlock*> blocks_{};
 };

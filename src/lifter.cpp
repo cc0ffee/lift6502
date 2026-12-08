@@ -5,12 +5,14 @@
 #include <llvm/Support/raw_ostream.h>
 #include <stdexcept>
 
+static constexpr const char* FIELD_NAMES[] = {"a", "x", "y", "sp", "c", "z", "i", "d", "v", "n"};
+
 Lifter::Lifter(llvm::LLVMContext& context, const Image& image, const ControlFlow& cfg)
     : context_(context), cfg_(cfg), image_(image), module_(std::make_unique<llvm::Module>("lift6502", context)), builder_(context) {
     static_assert(sizeof(CPUState) == FieldCount, "CPUState and Field are out of sync");
 
     const std::vector<llvm::Type*> fields(FieldCount, builder_.getInt8Ty());
-    cpu_type_ = llvm::StructType::create(context_, fields, "cpu");
+    cpu_type_ = llvm::StructType::create(context_, fields, "CPUState");
 }
 
 std::unique_ptr<llvm::Module> Lifter::lift() {
@@ -173,6 +175,15 @@ void Lifter::begin_function(llvm::Function* function) {
     blocks_.clear();
 
     builder_.SetInsertPoint(create_block("entry"));
+
+    // the dispatch only passes the pointers along
+    if (function == dispatch_) {
+        return;
+    }
+
+    for (unsigned i = 0; i < FieldCount; ++i) {
+        fields_[i] = builder_.CreateStructGEP(cpu_type_, cpu_, i, std::string("p_") + FIELD_NAMES[i]);
+    }
 }
 
 llvm::BasicBlock* Lifter::create_block(const llvm::Twine& name) {
@@ -217,17 +228,12 @@ void Lifter::stop(std::uint32_t reason, std::uint16_t pc) {
     builder_.CreateRet(builder_.getInt32(reason | pc));
 }
 
-llvm::Value* Lifter::field_ptr(Field field) {
-    return builder_.CreateStructGEP(cpu_type_, cpu_, field);
-}
-
 llvm::Value* Lifter::load(Field field) {
-    static constexpr const char* names[] = {"a", "x", "y", "sp", "c", "z", "i", "d", "v", "n"};
-    return builder_.CreateLoad(builder_.getInt8Ty(), field_ptr(field), names[field]);
+    return builder_.CreateLoad(builder_.getInt8Ty(), fields_[field], FIELD_NAMES[field]);
 }
 
 void Lifter::store(Field field, llvm::Value* val) {
-    builder_.CreateStore(val, field_ptr(field));
+    builder_.CreateStore(val, fields_[field]);
 }
 
 llvm::Value* Lifter::load_flag(Field flag) {
