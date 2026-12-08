@@ -86,28 +86,83 @@ void Lifter::create_dispatch() {
     builder_.CreateRet(builder_.CreateOr(builder_.CreateZExt(pc, builder_.getInt32Ty()), Stop::unresolved));
 }
 
+// see Interpreter::op_adc for what the decimal part is doing
 void Lifter::create_adc() {
     begin_function(adc_);
     llvm::Type* i16 = builder_.getInt16Ty();
+    llvm::BasicBlock* binary = create_block("binary");
+    llvm::BasicBlock* bcd = create_block("bcd");
 
     llvm::Value* a = builder_.CreateZExt(load(A), i16);
     llvm::Value* val = builder_.CreateZExt(adc_->getArg(1), i16);
     llvm::Value* carry = builder_.CreateZExt(load(Carry), i16);
     llvm::Value* sum = builder_.CreateAdd(builder_.CreateAdd(a, val), carry, "sum");
     llvm::Value* same_sign = builder_.CreateNot(builder_.CreateXor(a, val));
-    llvm::Value* bits = builder_.CreateAnd(same_sign, builder_.CreateXor(a, sum));
 
+    auto store_overflow = [&](llvm::Value* result) {
+        llvm::Value* bits = builder_.CreateAnd(same_sign, builder_.CreateXor(a, result));
+        store_flag(Overflow, builder_.CreateICmpNE(builder_.CreateAnd(bits, 0x80), builder_.getInt16(0)));
+    };
+
+    builder_.CreateCondBr(load_flag(Decimal), bcd, binary);
+
+    builder_.SetInsertPoint(binary);
     store_flag(Carry, builder_.CreateICmpUGT(sum, builder_.getInt16(0xFF)));
-    store_flag(Overflow, builder_.CreateICmpNE(builder_.CreateAnd(bits, 0x80), builder_.getInt16(0)));
+    store_overflow(sum);
     load_register(A, builder_.CreateTrunc(sum, builder_.getInt8Ty()));
+    builder_.CreateRetVoid();
+
+    builder_.SetInsertPoint(bcd);
+    llvm::Value* low = builder_.CreateAdd(builder_.CreateAdd(builder_.CreateAnd(a, 0x0F), builder_.CreateAnd(val, 0x0F)), carry, "low");
+    llvm::Value* low_fixed = builder_.CreateAdd(builder_.CreateAnd(builder_.CreateAdd(low, builder_.getInt16(0x06)), 0x0F), builder_.getInt16(0x10));
+    low = builder_.CreateSelect(builder_.CreateICmpUGE(low, builder_.getInt16(0x0A)), low_fixed, low);
+
+    llvm::Value* result = builder_.CreateAdd(builder_.CreateAdd(builder_.CreateAnd(a, 0xF0), builder_.CreateAnd(val, 0xF0)), low, "result");
+    store_flag(Zero, builder_.CreateICmpEQ(builder_.CreateAnd(sum, 0xFF), builder_.getInt16(0)));
+    store_flag(Negative, builder_.CreateICmpNE(builder_.CreateAnd(result, 0x80), builder_.getInt16(0)));
+    store_overflow(result);
+
+    llvm::Value* result_fixed = builder_.CreateAdd(result, builder_.getInt16(0x60));
+    result = builder_.CreateSelect(builder_.CreateICmpUGE(result, builder_.getInt16(0xA0)), result_fixed, result);
+    store_flag(Carry, builder_.CreateICmpUGE(result, builder_.getInt16(0x100)));
+    store(A, builder_.CreateTrunc(result, builder_.getInt8Ty()));
     builder_.CreateRetVoid();
 }
 
 void Lifter::create_sbc() {
     begin_function(sbc_);
+    llvm::Type* i16 = builder_.getInt16Ty();
+    llvm::BasicBlock* binary = create_block("binary");
+    llvm::BasicBlock* bcd = create_block("bcd");
 
-    // A - val - borrow is the same as adding the inverse
-    builder_.CreateCall(adc_, {cpu_, builder_.CreateNot(sbc_->getArg(1))});
+    llvm::Value* a = builder_.CreateZExt(load(A), i16);
+    llvm::Value* val = builder_.CreateZExt(sbc_->getArg(1), i16);
+    llvm::Value* borrow = builder_.CreateSub(builder_.getInt16(1), builder_.CreateZExt(load(Carry), i16), "borrow");
+    llvm::Value* diff = builder_.CreateSub(builder_.CreateSub(a, val), borrow, "diff");
+    llvm::Value* diff8 = builder_.CreateTrunc(diff, builder_.getInt8Ty());
+    llvm::Value* zero = builder_.getInt16(0);
+
+    // all the flags come from the binary result, even in decimal mode
+    llvm::Value* bits = builder_.CreateAnd(builder_.CreateXor(a, val), builder_.CreateXor(a, diff));
+    llvm::Value* decimal = load_flag(Decimal);
+    store_flag(Carry, builder_.CreateICmpSGE(diff, zero));
+    store_flag(Overflow, builder_.CreateICmpNE(builder_.CreateAnd(bits, 0x80), zero));
+    update_nz_flags(diff8);
+    builder_.CreateCondBr(decimal, bcd, binary);
+
+    builder_.SetInsertPoint(binary);
+    store(A, diff8);
+    builder_.CreateRetVoid();
+
+    builder_.SetInsertPoint(bcd);
+    llvm::Value* low = builder_.CreateSub(builder_.CreateSub(builder_.CreateAnd(a, 0x0F), builder_.CreateAnd(val, 0x0F)), borrow, "low");
+    llvm::Value* low_fixed = builder_.CreateSub(builder_.CreateAnd(builder_.CreateSub(low, builder_.getInt16(0x06)), 0x0F), builder_.getInt16(0x10));
+    low = builder_.CreateSelect(builder_.CreateICmpSLT(low, zero), low_fixed, low);
+
+    llvm::Value* result = builder_.CreateAdd(builder_.CreateSub(builder_.CreateAnd(a, 0xF0), builder_.CreateAnd(val, 0xF0)), low, "result");
+    llvm::Value* result_fixed = builder_.CreateSub(result, builder_.getInt16(0x60));
+    result = builder_.CreateSelect(builder_.CreateICmpSLT(result, zero), result_fixed, result);
+    store(A, builder_.CreateTrunc(result, builder_.getInt8Ty()));
     builder_.CreateRetVoid();
 }
 
