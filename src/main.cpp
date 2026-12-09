@@ -3,6 +3,7 @@
 #include "image.hpp"
 #include "instruction.hpp"
 #include "interpreter.hpp"
+#include "jit.hpp"
 #include "lifter.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -15,13 +16,15 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 enum class Mode {
     Lift,
     Cfg,
     Disassemble,
-    Interpret
+    Interpret,
+    Run
 };
 
 constexpr std::uint64_t MAX_STEPS = 100'000'000;
@@ -43,7 +46,8 @@ static void print_usage() {
               << "                 (default is the reset vector, or the base if there isn't one)\n"
               << "  --cfg          print functions and basic blocks\n"
               << "  --disasm       print a linear disassembly\n"
-              << "  --interp       run it in the interpreter and print the final state\n";
+              << "  --interp       run it in the interpreter and print the final state\n"
+              << "  --run          same but with the lifted code, JIT compiled\n";
 }
 
 static std::uint16_t parse_address(std::string text) {
@@ -78,14 +82,14 @@ static void print_memory(const Memory& memory, std::uint16_t start, int rows) {
     }
 }
 
-static void run(const Image& image, std::uint16_t entry) {
+// sets up memory, lets execute run the program and prints what's left
+template <typename Execute> static void run(const Image& image, Execute execute) {
     CPUState state;
     auto memory = std::make_unique<Memory>();
     std::ranges::copy(image.data(), memory->begin() + image.base());
     push_return_address(state, *memory);
 
-    Interpreter interpreter(state, *memory, entry);
-    const std::uint32_t stop = interpreter.run(MAX_STEPS);
+    const std::uint32_t stop = execute(state, *memory);
 
     std::cout << describe_stop(stop) << '\n' << state.to_string() << '\n';
     print_memory(*memory, 0x0000, 4);
@@ -117,6 +121,8 @@ static Options parse_options(int argc, char* argv[]) {
             options.mode = Mode::Disassemble;
         } else if (arg == "--interp") {
             options.mode = Mode::Interpret;
+        } else if (arg == "--run") {
+            options.mode = Mode::Run;
         } else if (arg.starts_with("-") || !options.input.empty()) {
             throw std::runtime_error("Unknown argument: " + arg);
         } else {
@@ -159,7 +165,9 @@ int main(int argc, char* argv[]) {
         }
 
         if (options.mode == Mode::Interpret) {
-            run(image, options.entries.front());
+            run(image, [&](CPUState& state, Memory& memory) {
+                return Interpreter(state, memory, options.entries.front()).run(MAX_STEPS);
+            });
             return 0;
         }
 
@@ -170,9 +178,18 @@ int main(int argc, char* argv[]) {
             return 0;
         }
 
-        llvm::LLVMContext context;
-        Lifter lifter(context, image, cfg);
-        write_module(*lifter.lift(), options.output);
+        auto context = std::make_unique<llvm::LLVMContext>();
+        auto module = Lifter(*context, image, cfg).lift();
+
+        if (options.mode == Mode::Run) {
+            const JIT jit(std::move(context), std::move(module));
+            run(image, [&](CPUState& state, Memory& memory) {
+                return jit.run(state, memory, options.entries.front());
+            });
+            return 0;
+        }
+
+        write_module(*module, options.output);
     } catch (const std::exception& e) {
         std::cerr << "lift6502: " << e.what() << '\n';
         return 1;

@@ -15,7 +15,7 @@ separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
 if(TARGET LLVM)
     set(LLVM_LIBS LLVM)
 else()
-    llvm_map_components_to_libnames(LLVM_LIBS core support)
+    llvm_map_components_to_libnames(LLVM_LIBS core support orcjit native)
 endif()
 
 add_library(lift6502_core STATIC
@@ -24,6 +24,7 @@ add_library(lift6502_core STATIC
     src/image.cpp
     src/instruction.cpp
     src/interpreter.cpp
+    src/jit.cpp
     src/lifter.cpp
 )
 
