@@ -25,6 +25,7 @@ std::unique_ptr<llvm::Module> Lifter::lift() {
     }
 
     create_dispatch();
+    create_image();
 
     std::string error;
     llvm::raw_string_ostream stream(error);
@@ -64,6 +65,18 @@ void Lifter::declare_functions() {
             function.getArg(1)->setName("val");
         }
     }
+}
+
+// the original bytes still have to be in memory for data, runtime.c copies them from here
+void Lifter::create_image() {
+    auto add = [&](const char* name, llvm::Constant* val) {
+        new llvm::GlobalVariable(*module_, val->getType(), true, llvm::GlobalVariable::ExternalLinkage, val, name);
+    };
+
+    add("lift6502_image", llvm::ConstantDataArray::get(context_, image_.data()));
+    add("lift6502_size", builder_.getInt32(static_cast<std::uint32_t>(image_.data().size())));
+    add("lift6502_base", builder_.getInt16(image_.base()));
+    add("lift6502_entry", builder_.getInt16(cfg_.entry()));
 }
 
 // jumps from a runtime PC to whatever was lifted for it
@@ -146,11 +159,10 @@ void Lifter::create_sbc() {
 
     // all the flags come from the binary result, even in decimal mode
     llvm::Value* bits = builder_.CreateAnd(builder_.CreateXor(a, val), builder_.CreateXor(a, diff));
-    llvm::Value* decimal = load_flag(Decimal);
     store_flag(Carry, builder_.CreateICmpSGE(diff, zero));
     store_flag(Overflow, builder_.CreateICmpNE(builder_.CreateAnd(bits, 0x80), zero));
     update_nz_flags(diff8);
-    builder_.CreateCondBr(decimal, bcd, binary);
+    builder_.CreateCondBr(load_flag(Decimal), bcd, binary);
 
     builder_.SetInsertPoint(binary);
     store(A, diff8);

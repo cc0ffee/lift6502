@@ -23,9 +23,12 @@ struct Function {
 
 class ControlFlow {
 public:
+    // the first entry is where the program starts
     ControlFlow(const Image& image, const std::vector<std::uint16_t>& entries);
 
     const std::map<std::uint16_t, Function>& functions() const { return functions_; }
+
+    std::uint16_t entry() const { return entry_; }
 
     void print(std::ostream& out) const;
 
@@ -33,5 +36,6 @@ private:
     Function explore(std::uint16_t entry) const;
 
     const Image& image_;
+    std::uint16_t entry_{0};
     std::map<std::uint16_t, Function> functions_{};
 };

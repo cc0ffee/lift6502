@@ -2,7 +2,7 @@
 #include <format>
 #include <ostream>
 
-ControlFlow::ControlFlow(const Image& image, const std::vector<std::uint16_t>& entries) : image_(image) {
+ControlFlow::ControlFlow(const Image& image, const std::vector<std::uint16_t>& entries) : image_(image), entry_(entries.at(0)) {
     std::vector<std::uint16_t> worklist = entries;
 
     while (!worklist.empty()) {

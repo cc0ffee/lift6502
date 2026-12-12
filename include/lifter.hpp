@@ -31,6 +31,7 @@ private:
 
     void declare_functions();
     void create_dispatch();
+    void create_image();
     void create_adc();
     void create_sbc();
 
