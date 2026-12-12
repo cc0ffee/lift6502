@@ -5,6 +5,7 @@
 #include "interpreter.hpp"
 #include "jit.hpp"
 #include "lifter.hpp"
+#include "optimizer.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <exception>
@@ -35,12 +36,14 @@ struct Options {
     std::string output = "-";
     std::uint16_t base = 0x8000;
     std::vector<std::uint16_t> entries;
+    bool optimize = false;
 };
 
 static void print_usage() {
     std::cerr << "Usage: lift6502 [binary] [options]\n"
               << "Lifts a 6502 binary to LLVM IR.\n\n"
               << "  -o FILE        where to write the IR (default is stdout)\n"
+              << "  -O             run LLVM's optimization passes on the result\n"
               << "  --base ADDR    address the binary is loaded at (default 0x8000)\n"
               << "  --entry ADDR   address to start from, can be repeated to add indirect jump targets\n"
               << "                 (default is the reset vector, or the base if there isn't one)\n"
@@ -111,6 +114,8 @@ static Options parse_options(int argc, char* argv[]) {
 
         if (arg == "-o") {
             options.output = next_arg();
+        } else if (arg == "-O") {
+            options.optimize = true;
         } else if (arg == "--base") {
             options.base = parse_address(next_arg());
         } else if (arg == "--entry") {
@@ -180,6 +185,10 @@ int main(int argc, char* argv[]) {
 
         auto context = std::make_unique<llvm::LLVMContext>();
         auto module = Lifter(*context, image, cfg).lift();
+
+        if (options.optimize) {
+            optimize(*module);
+        }
 
         if (options.mode == Mode::Run) {
             const JIT jit(std::move(context), std::move(module));
