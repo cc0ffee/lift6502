@@ -16,7 +16,8 @@
 // the PC that RTS/RTI popped or one of the Stop reasons (cpu_state.hpp)
 class Lifter {
 public:
-    Lifter(llvm::LLVMContext& context, const Image& image, const ControlFlow& cfg);
+    // without decimal mode SED does nothing to ADC and SBC, like on the NES
+    Lifter(llvm::LLVMContext& context, const Image& image, const ControlFlow& cfg, bool decimal_mode = true);
 
     // can only be called once, the module is handed over
     std::unique_ptr<llvm::Module> lift();
@@ -76,6 +77,7 @@ private:
     llvm::LLVMContext& context_;
     const ControlFlow& cfg_;
     const Image& image_;
+    bool decimal_mode_ = true;
     std::unique_ptr<llvm::Module> module_;
     llvm::IRBuilder<> builder_;
 

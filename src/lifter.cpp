@@ -7,8 +7,8 @@
 
 static constexpr const char* FIELD_NAMES[] = {"a", "x", "y", "sp", "c", "z", "i", "d", "v", "n"};
 
-Lifter::Lifter(llvm::LLVMContext& context, const Image& image, const ControlFlow& cfg)
-    : context_(context), cfg_(cfg), image_(image), module_(std::make_unique<llvm::Module>("lift6502", context)), builder_(context) {
+Lifter::Lifter(llvm::LLVMContext& context, const Image& image, const ControlFlow& cfg, bool decimal_mode)
+    : context_(context), cfg_(cfg), image_(image), decimal_mode_(decimal_mode), module_(std::make_unique<llvm::Module>("lift6502", context)), builder_(context) {
     static_assert(sizeof(CPUState) == FieldCount, "CPUState and Field are out of sync");
 
     const std::vector<llvm::Type*> fields(FieldCount, builder_.getInt8Ty());
@@ -106,7 +106,7 @@ void Lifter::create_adc() {
     begin_function(adc_);
     llvm::Type* i16 = builder_.getInt16Ty();
     llvm::BasicBlock* binary = create_block("binary");
-    llvm::BasicBlock* bcd = create_block("bcd");
+    llvm::BasicBlock* bcd = decimal_mode_ ? create_block("bcd") : nullptr;
 
     llvm::Value* a = builder_.CreateZExt(load(A), i16);
     llvm::Value* val = builder_.CreateZExt(adc_->getArg(1), i16);
@@ -119,13 +119,21 @@ void Lifter::create_adc() {
         store_flag(Overflow, builder_.CreateICmpNE(builder_.CreateAnd(bits, 0x80), builder_.getInt16(0)));
     };
 
-    builder_.CreateCondBr(load_flag(Decimal), bcd, binary);
+    if (decimal_mode_) {
+        builder_.CreateCondBr(load_flag(Decimal), bcd, binary);
+    } else {
+        builder_.CreateBr(binary);
+    }
 
     builder_.SetInsertPoint(binary);
     store_flag(Carry, builder_.CreateICmpUGT(sum, builder_.getInt16(0xFF)));
     store_overflow(sum);
     load_register(A, builder_.CreateTrunc(sum, builder_.getInt8Ty()));
     builder_.CreateRetVoid();
+
+    if (!decimal_mode_) {
+        return;
+    }
 
     builder_.SetInsertPoint(bcd);
     llvm::Value* low = builder_.CreateAdd(builder_.CreateAdd(builder_.CreateAnd(a, 0x0F), builder_.CreateAnd(val, 0x0F)), carry, "low");
@@ -148,7 +156,7 @@ void Lifter::create_sbc() {
     begin_function(sbc_);
     llvm::Type* i16 = builder_.getInt16Ty();
     llvm::BasicBlock* binary = create_block("binary");
-    llvm::BasicBlock* bcd = create_block("bcd");
+    llvm::BasicBlock* bcd = decimal_mode_ ? create_block("bcd") : nullptr;
 
     llvm::Value* a = builder_.CreateZExt(load(A), i16);
     llvm::Value* val = builder_.CreateZExt(sbc_->getArg(1), i16);
@@ -162,11 +170,20 @@ void Lifter::create_sbc() {
     store_flag(Carry, builder_.CreateICmpSGE(diff, zero));
     store_flag(Overflow, builder_.CreateICmpNE(builder_.CreateAnd(bits, 0x80), zero));
     update_nz_flags(diff8);
-    builder_.CreateCondBr(load_flag(Decimal), bcd, binary);
+
+    if (decimal_mode_) {
+        builder_.CreateCondBr(load_flag(Decimal), bcd, binary);
+    } else {
+        builder_.CreateBr(binary);
+    }
 
     builder_.SetInsertPoint(binary);
     store(A, diff8);
     builder_.CreateRetVoid();
+
+    if (!decimal_mode_) {
+        return;
+    }
 
     builder_.SetInsertPoint(bcd);
     llvm::Value* low = builder_.CreateSub(builder_.CreateSub(builder_.CreateAnd(a, 0x0F), builder_.CreateAnd(val, 0x0F)), borrow, "low");
