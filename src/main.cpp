@@ -187,6 +187,11 @@ int main(int argc, char* argv[]) {
             return 0;
         }
 
+        for (const Instruction& instruction : cfg.find_self_modifying()) {
+            std::cerr << std::format("warning: ${:04X}: {} writes to lifted code, the change won't be seen\n",
+                instruction.address, instruction.to_string());
+        }
+
         auto context = std::make_unique<llvm::LLVMContext>();
         auto module = Lifter(*context, image, cfg, options.decimal_mode).lift();
 

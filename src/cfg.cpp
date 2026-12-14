@@ -110,6 +110,53 @@ Function ControlFlow::explore(std::uint16_t entry) const {
     return function;
 }
 
+static bool writes_memory(const Instruction& instruction) {
+    switch (instruction.opcode.operation) {
+        case Operation::STA:
+        case Operation::STX:
+        case Operation::STY:
+        case Operation::INC:
+        case Operation::DEC:
+        case Operation::ASL:
+        case Operation::LSR:
+        case Operation::ROL:
+        case Operation::ROR:
+            return true;
+        default:
+            return false;
+    }
+}
+
+std::vector<Instruction> ControlFlow::find_self_modifying() const {
+    std::set<std::uint16_t> code;
+    // by address, the same instruction can be in more than one function
+    std::map<std::uint16_t, Instruction> stores;
+
+    for (const auto& [entry, function] : functions_) {
+        for (const auto& [start, block] : function.blocks) {
+            for (const Instruction& instruction : block.instructions) {
+                for (int i = 0; i < instruction.opcode.length; ++i) {
+                    code.insert(static_cast<std::uint16_t>(instruction.address + i));
+                }
+
+                const AddressingMode mode = instruction.opcode.mode;
+                if (writes_memory(instruction) && (mode == AddressingMode::Absolute || mode == AddressingMode::ZeroPage)) {
+                    stores[instruction.address] = instruction;
+                }
+            }
+        }
+    }
+
+    std::vector<Instruction> result;
+    for (const auto& [addr, instruction] : stores) {
+        if (code.contains(instruction.operand)) {
+            result.push_back(instruction);
+        }
+    }
+
+    return result;
+}
+
 void ControlFlow::print(std::ostream& out) const {
     for (const auto& [entry, function] : functions_) {
         out << std::format("sub_{:04X}:\n", entry);

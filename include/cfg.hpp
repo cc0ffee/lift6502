@@ -30,6 +30,10 @@ public:
 
     std::uint16_t entry() const { return entry_; }
 
+    // instructions that store to an address we lifted as code. Only catches fixed addresses,
+    // there's no telling where indexed and indirect stores go
+    std::vector<Instruction> find_self_modifying() const;
+
     void print(std::ostream& out) const;
 
 private:
